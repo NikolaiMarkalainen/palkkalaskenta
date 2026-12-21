@@ -123,7 +123,7 @@ export function predictPayslip(payDate: string, profile: Profile, shifts: ShiftT
       detail: w.over > 0 && w.under > 0 ? `${eur(w.under)} × ${p1} % + ${eur(w.over)} × ${p2} %` : `${eur(gross)} × ${w.over > 0 ? p2 : p1} %`,
       amount: w.amount,
     })
-    notes.push(own ? 'Ennakonpidätys Asetuksiin tallennetun verokortin mukaan.' : newYear ? `Oletus: vuoden ${year} verokorttia ei ole, joten ennakonpidätys on laskettu edellisen verokortin prosenteilla ja tuloraja alkaa alusta. Lisää uusi verokortti Asetuksiin.` : `Ennakonpidätys laskelman ${basis!.payDate.slice(8, 10)}.${basis!.payDate.slice(5, 7)}. verotietojen mukaan (lisää verokortti Asetuksiin, niin saat myös varoituksen vuositulojen arvion ylittymisestä).`)
+    notes.push(own ? (own.baseRateOnly ? `Ennakonpidätys Asetusten mukaan vain perusprosentilla ${p1} % koko maksusta (lisäprosenttia ${p2} % ei käytetä).` : 'Ennakonpidätys Asetuksiin tallennetun verokortin mukaan.') : newYear ? `Oletus: vuoden ${year} verokorttia ei ole, joten ennakonpidätys on laskettu edellisen verokortin prosenteilla ja tuloraja alkaa alusta. Lisää uusi verokortti Asetuksiin.` : `Ennakonpidätys laskelman ${basis!.payDate.slice(8, 10)}.${basis!.payDate.slice(5, 7)}. verotietojen mukaan (lisää verokortti Asetuksiin, niin saat myös varoituksen vuositulojen arvion ylittymisestä).`)
     if (w.over > 0) {
       notes.push(
         w.under > 0

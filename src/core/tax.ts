@@ -21,7 +21,8 @@ export interface Withholding {
 }
 
 /** Pidätys yhdestä maksusta, kun tulorajaan on jo laskettu `counted` euroa */
-export function withholding(gross: number, counted: number, card: Pick<TaxCard, 'p1' | 'p2' | 'limit'>): Withholding {
+export function withholding(gross: number, counted: number, card: Pick<TaxCard, 'p1' | 'p2' | 'limit' | 'baseRateOnly'>): Withholding {
+  if (card.baseRateOnly) return { amount: r2((gross * card.p1) / 100), under: r2(gross), over: 0 }
   const under = Math.max(0, Math.min(gross, card.limit - counted))
   const over = Math.max(0, gross - under)
   return { amount: r2((under * card.p1 + over * card.p2) / 100), under: r2(under), over: r2(over) }
@@ -70,7 +71,13 @@ export function taxStatus(card: TaxCard | undefined, slips: ParsedPayslip[], ext
         `Voit tilata uuden verokortin OmaVerossa (vero.fi).`,
     )
   }
-  if (overLimit) warnings.push(`Verokortin tuloraja ${eur(card.limit)} on ylittynyt: loppuvuoden palkoista pidätetään ${String(card.p2).replace('.', ',')} %.`)
+  if (overLimit) {
+    warnings.push(
+      card.baseRateOnly
+        ? `Verokortin tuloraja ${eur(card.limit)} on ylittynyt. Ennuste käyttää asetuksesi mukaan vain ${String(card.p1).replace('.', ',')} %; verokortin mukaan tulorajan ylittävästä tulosta pidätettäisiin ${String(card.p2).replace('.', ',')} %.`
+        : `Verokortin tuloraja ${eur(card.limit)} on ylittynyt: loppuvuoden palkoista pidätetään ${String(card.p2).replace('.', ',')} %.`,
+    )
+  }
   return {
     card, counted, limitLeft: r2(Math.max(0, card.limit - counted)), ytd, estimate, overLimit, overEstimate,
     withheld: ofYear[0]?.ytd?.withheld, warnings,

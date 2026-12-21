@@ -244,6 +244,13 @@
           <input type="number" inputmode="decimal" step="100" min="0" placeholder="esim. 20000" bind:value={p.taxCard.annualEstimate} />
           <span class="subtle">Verokortin alaosassa. Jos tulosi ylittävät arvion, pidätys voi jäädä liian pieneksi.</span>
         </label>
+        <label class="toggle">
+          <input type="checkbox" bind:checked={p.taxCard.baseRateOnly} />
+          <span>
+            Ennusteessa vain perusprosentti ({String(p.taxCard.p1 ?? 0).replace('.', ',')} %)
+            <span class="subtle">Pidätys lasketaan koko maksusta perusprosentilla, myös tulorajan ylityttyä. Verokortin mukaan rajan ylittävästä tulosta pidätetään lisäprosentti.</span>
+          </span>
+        </label>
         <span class="subtle">
           Muutosverokortissa tulorajaan lasketaan vain voimaantulon jälkeen maksettu palkka. Vuoden alussa tarvitaan uusi verokortti.
         </span>

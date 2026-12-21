@@ -47,3 +47,10 @@ it('vanha jäsennys ilman tax.counted: tulorajan kertymä ennakkorivin yksiköis
   const s = taxStatus(card, [slip('2027-11-30', 1500, { tax: { p1: 12, p2: 40, limit: 6000 }, lines: [{ code: '90000', label: 'Ennakonpidätys', kind: 'ennakko', units: 5300, total: -180 }] })])!
   expect(s.counted).toBe(5300)
 })
+
+it('vain perusprosentti: koko maksu perusprosentilla, varoitus kertoo erosta', () => {
+  const only = { ...card, baseRateOnly: true }
+  expect(withholding(1000, 7000, only)).toEqual({ amount: 120, under: 1000, over: 0 })
+  const s = taxStatus(only, [slip('2027-11-30', 1500, { tax: { p1: 12, p2: 40, limit: 6000, counted: 6500 } })])!
+  expect(s.warnings.at(-1)).toMatch(/vain 12 %.*40 %/)
+})

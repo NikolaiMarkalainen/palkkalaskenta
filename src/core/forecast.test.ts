@@ -110,3 +110,12 @@ describe('tallennettu verokortti', () => {
     expect(q.deductions.find((x) => x.kind === 'ennakko')!.detail).toMatch(/1 000,00 € × 15 % \+ 187,20 € × 45 %/)
   })
 })
+
+it('verokortti: vain perusprosentti → koko maksu perusprosentilla, huomautus', () => {
+  const own = { validFrom: '2027-01-01', validTo: '2027-12-31', p1: 9, limit: 1000, p2: 35, baseRateOnly: true }
+  const q = predictPayslip('2027-04-15', profile({ taxCard: own }), shifts, [base])
+  const tax = q.deductions.find((x) => x.kind === 'ennakko')!
+  expect(tax.amount).toBe(Math.round(1187.2 * 9) / 100)
+  expect(tax.detail).toMatch(/1 187,20 € × 9 %$/)
+  expect(q.notes.join(' ')).toMatch(/vain perusprosentilla 9 %/)
+})

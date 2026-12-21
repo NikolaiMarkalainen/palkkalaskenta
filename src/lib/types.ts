@@ -88,6 +88,8 @@ export interface TaxCard {
   p2: number
   /** Verokortin "Arvio koko vuoden tuloista", € */
   annualEstimate?: number
+  /** Ennusteessa vain perusprosentti koko maksusta (ei lisäprosenttia tulorajan ylittävästä osasta) */
+  baseRateOnly?: boolean
 }
 
 export interface ExtraItem {
