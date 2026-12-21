@@ -158,6 +158,9 @@ function below(all: TextItem[][], label: string, maxRows = 3): string[] {
   return []
 }
 
+/** Kasvata, kun jäsennys oppii uusia tietoja: tallennetut laskelmat luetaan silloin uudelleen PDF:stä */
+export const PAYSLIP_PARSER_VERSION = 2
+
 export function parsePayslip(items: TextItem[]): ParsedPayslip {
   const all = rows(items)
   const text = all.flat().map((i) => i.str)

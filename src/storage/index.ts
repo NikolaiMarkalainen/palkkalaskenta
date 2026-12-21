@@ -2,7 +2,7 @@
 
 import { liveQuery } from 'dexie'
 import { db, type FileKind, type StoredFile, type StoredPayslip, type StoredShift } from './db'
-import type { ParsedPayslip } from '../core/import/payslip'
+import { PAYSLIP_PARSER_VERSION, type ParsedPayslip } from '../core/import/payslip'
 import type { Profile } from '../lib/types'
 
 export type { StoredShift, StoredFile, StoredPayslip, FileKind }
@@ -179,7 +179,7 @@ export async function savePayslip(parsed: ParsedPayslip, file?: File, periodId?:
     for (const o of old) if (o.fileId) await db.files.delete(o.fileId)
     await db.payslips.bulkDelete(old.map((o) => o.id))
     const fileId = file ? await addFile(file, 'payslip', periodId) : undefined
-    await db.payslips.add({ id, payDate: parsed.payDate, parsed: $plain(parsed), ...(fileId ? { fileId } : {}), addedAt: now() })
+    await db.payslips.add({ id, payDate: parsed.payDate, parsed: $plain(parsed), ...(fileId ? { fileId } : {}), addedAt: now(), parserVersion: PAYSLIP_PARSER_VERSION })
   })
   return id
 }
@@ -194,6 +194,30 @@ export async function deletePayslip(id: string): Promise<void> {
 
 export async function getPayslip(id: string): Promise<StoredPayslip | undefined> {
   return db.payslips.get(id)
+}
+
+/**
+ * Lukee vanhemmalla jäsentimellä tallennetut laskelmat uudelleen alkuperäisestä PDF:stä
+ * (esim. kun jäsennys oppi verokortin kertymän ja vuoden alun kertymän). Virheellinen PDF jätetään ennalleen.
+ */
+export async function refreshPayslips(): Promise<number> {
+  const stale = (await db.payslips.toArray()).filter((p) => (p.parserVersion ?? 1) < PAYSLIP_PARSER_VERSION && p.fileId)
+  if (!stale.length) return 0
+  const [{ pdfTextItems }, { parsePayslip }] = await Promise.all([import('../core/import/pdfText'), import('../core/import/payslip')])
+  let n = 0
+  for (const p of stale) {
+    const f = await db.files.get(p.fileId!)
+    if (!f) continue
+    try {
+      const parsed = parsePayslip(await pdfTextItems(await f.blob.arrayBuffer()))
+      if (parsed.payDate !== p.payDate) continue
+      await db.payslips.update(p.id, { parsed: $plain(parsed), parserVersion: PAYSLIP_PARSER_VERSION })
+      n++
+    } catch {
+      // jätetään vanha jäsennys
+    }
+  }
+  return n
 }
 
 /** Laskelmat uusin ensin */

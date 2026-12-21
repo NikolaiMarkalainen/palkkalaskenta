@@ -62,6 +62,8 @@
     <strong class="num">{slip.net !== undefined ? money(slip.net) : '—'}</strong>
   </footer>
 
+  {#each slip.taxWarnings as w, i (i)}<p class="taxwarn">{w}</p>{/each}
+
   {#if slip.notes.length || slip.basis}
     <ul class="notes subtle">
       {#if slip.basis}
@@ -101,6 +103,7 @@
   .net { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 16px; background: var(--brand-soft); border-top: 1px solid var(--line); }
   .net span { font-weight: 650; }
   .net strong { font-size: 1.4rem; color: var(--brand); }
+  .taxwarn { margin: 12px 16px 0; padding: 9px 11px; border-radius: var(--radius-sm); background: var(--warn-soft); font-size: 0.84rem; }
   .notes { margin: 0; padding: 12px 16px 14px 32px; display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; }
 
   @media (max-width: 480px) {

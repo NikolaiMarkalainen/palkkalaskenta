@@ -49,6 +49,8 @@ export interface StoredPayslip {
   /** Alkuperäinen PDF files-taulussa */
   fileId?: string
   addedAt: string
+  /** Jäsentimen versio, jolla parsed on luettu (puuttuu = 1) */
+  parserVersion?: number
 }
 
 export interface SettingRow {

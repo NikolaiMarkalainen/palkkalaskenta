@@ -5,6 +5,7 @@
   import { todayIso } from '../core/periods'
   import { upcomingPayDates } from '../core/schedule'
   import { predictPayslip } from '../core/forecast'
+  import { taxStatus } from '../core/tax'
   import { date, hm, money, signed } from '../lib/format'
   import { go } from '../lib/router.svelte'
   import { app, ui } from '../lib/state.svelte'
@@ -22,6 +23,14 @@
   // Seuraava maksu, jolle ei vielä ole laskelmaa
   const nextPay = $derived({ payDate: upcomingPayDates(todayIso(), app.profile.payRhythm, ($slips ?? []).map((s) => s.payDate), 1)[0] })
   const forecast = $derived(checkPay(nextPay.payDate, app.profile, $allShifts ?? [], undefined, $slips?.find((s) => s.parsed.kta)?.parsed.kta))
+  // Verokortin tilanne laskelmien mukaan ja seuraavan maksun jälkeen
+  const tax = $derived(taxStatus(app.profile.taxCard, ($slips ?? []).map((s) => s.parsed)))
+  const taxNext = $derived(
+    app.profile.taxCard && nextPay.payDate <= app.profile.taxCard.validTo
+      ? taxStatus(app.profile.taxCard, ($slips ?? []).map((s) => s.parsed), forecast.expected.gross)
+      : undefined,
+  )
+  const pct = (a: number, b: number) => Math.min(100, Math.max(0, (a / b) * 100))
   const predicted = $derived.by(() => {
     try {
       return predictPayslip(nextPay.payDate, app.profile, $allShifts ?? [], ($slips ?? []).map((s) => s.parsed))
@@ -96,6 +105,41 @@
     <button class="slipbtn" onclick={() => { ui.forecastDate = nextPay.payDate; go('laskelmat') }}>Näytä ennustelaskelma ›</button>
   </Card>
 
+  {#if tax}
+    <Card tone={tax.overEstimate ? 'warn' : undefined}>
+      <div class="spread">
+        <h3>Verokortti</h3>
+        <span class="subtle num">{String(tax.card.p1).replace('.', ',')} % / {String(tax.card.p2).replace('.', ',')} % · voimassa {date(tax.card.validTo)} asti</span>
+      </div>
+      <div class="bars">
+        <div class="bar">
+          <div class="spread"><span class="subtle">Tulorajaan laskettu</span><span class="num"><strong>{money(tax.counted)}</strong> / {money(tax.card.limit)}</span></div>
+          <div class="meter"><span class={{ over: tax.overLimit }} style:width="{pct(tax.counted, tax.card.limit)}%"></span></div>
+        </div>
+        {#if tax.estimate && tax.ytd !== undefined}
+          <div class="bar">
+            <div class="spread"><span class="subtle">Tulot vuoden alusta</span><span class="num"><strong>{money(tax.ytd)}</strong> / arvio {money(tax.estimate)}</span></div>
+            <div class="meter"><span class={{ over: tax.overEstimate }} style:width="{pct(tax.ytd, tax.estimate)}%"></span></div>
+          </div>
+        {/if}
+      </div>
+      {#if tax.withheld !== undefined && tax.ytd}
+        <p class="small">Pidätetty vuoden alusta {money(tax.withheld)} ({String(Math.round((tax.withheld / tax.ytd) * 1000) / 10).replace('.', ',')} % tuloista).</p>
+      {/if}
+      {#each tax.warnings as w, i (i)}<p class="taxwarn">{w}</p>{/each}
+      {#if taxNext && taxNext.ytd !== undefined && !tax.overEstimate && taxNext.overEstimate}
+        <p class="taxwarn">Seuraavan maksun ({date(nextPay.payDate)}) jälkeen tulot ylittävät vuositulojen arvion.</p>
+      {/if}
+    </Card>
+  {:else if ($slips?.length ?? 0) > 0}
+    <Card>
+      <div class="spread">
+        <span class="small">Lisää verokortti, niin saat ennusteeseen oikean pidätyksen ja varoituksen vuositulojen arvion ylittymisestä.</span>
+        <button class="btn" onclick={() => go('asetukset')}>Asetukset</button>
+      </div>
+    </Card>
+  {/if}
+
   {#if results.length}
     <h2 class="section-title">Palkanmaksut</h2>
     <Card pad={false}>
@@ -137,6 +181,12 @@
     background: var(--surface-2);
   }
   .compare div { display: flex; flex-direction: column; }
+  .bars { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 6px; }
+  .bar { display: flex; flex-direction: column; gap: 4px; font-size: 0.88rem; }
+  .meter { height: 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; }
+  .meter span { display: block; height: 100%; background: var(--brand); border-radius: 999px; }
+  .meter span.over { background: var(--warn); }
+  .taxwarn { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--ink); font-size: 0.85rem; }
   .slipbtn { margin-top: 10px; padding: 7px 12px; border: 1px solid currentColor; border-radius: 999px; background: none; color: inherit; font-weight: 700; font-size: 0.82rem; cursor: pointer; opacity: 0.9; }
   .forecast { font-size: 1.7rem; font-weight: 750; margin: 6px 0 2px; }
   .small { font-size: 0.82rem; opacity: 0.85; }

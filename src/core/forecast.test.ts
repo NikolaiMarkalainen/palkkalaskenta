@@ -88,3 +88,25 @@ describe('tuloraja lasketaan verokortin kertymästä, ei vuoden alusta', () => {
     expect(q.notes.join(' ')).toMatch(/Tulorajaan jäljellä 2 812,80 €/)
   })
 })
+
+describe('tallennettu verokortti', () => {
+  const own = { validFrom: '2027-01-01', validTo: '2027-12-31', p1: 15, limit: 30000, p2: 45, annualEstimate: 6000 }
+  it('ohittaa laskelman verotiedot, varoittaa vuositulojen arviosta', () => {
+    const q = predictPayslip('2027-04-15', profile({ taxCard: own }), shifts, [{ ...base, ytd: { taxable: 5500, withheld: 600 } }])
+    const tax = q.deductions.find((x) => x.kind === 'ennakko')!
+    expect(tax.detail).toMatch(/× 15 %$/)
+    expect(q.notes.join(' ')).toMatch(/tallennetun verokortin/)
+    expect(q.taxWarnings[0]).toMatch(/vuositulojen arvion \(6 000,00 €\)/)
+  })
+  it('verokortti ei voimassa → huomautus, laskelman tiedot', () => {
+    const q = predictPayslip('2027-04-15', profile({ taxCard: { ...own, validFrom: '2026-01-01', validTo: '2026-12-31' } }), shifts, [base])
+    expect(q.notes.join(' ')).toMatch(/ei ole voimassa/)
+    expect(q.deductions.find((x) => x.kind === 'ennakko')!.detail).toMatch(/20 %/)
+  })
+  it('kertymä verokortin voimaantulosta, kun laskelma on eri verokortin ajalta', () => {
+    const mid = { ...own, validFrom: '2027-04-01', limit: 1000 }
+    const q = predictPayslip('2027-04-15', profile({ taxCard: mid }), shifts, [base])
+    expect(q.cardIncomeBefore).toBe(0) // 31.3. laskelma on ennen voimaantuloa
+    expect(q.deductions.find((x) => x.kind === 'ennakko')!.detail).toMatch(/1 000,00 € × 15 % \+ 187,20 € × 45 %/)
+  })
+})

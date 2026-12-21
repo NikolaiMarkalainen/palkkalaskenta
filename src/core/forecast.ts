@@ -4,6 +4,7 @@ import type { Profile } from '../lib/types'
 import { expectedPay, type ExpectedLine, type ExpectedPay } from './expected'
 import type { LineKind, ParsedPayslip } from './import/payslip'
 import { payDatesBetween, payScheduleFor, type PaySchedule } from './schedule'
+import { cardValid, taxStatus, withholding } from './tax'
 import type { ShiftTimes } from './shiftHours'
 
 /** Työnantajan palkkalajikoodit (laskelmalta); käytetään, jos laskelmalla ei ole samaa erää */
@@ -40,6 +41,8 @@ export interface PredictedSlip {
   cardIncomeBefore?: number
   /** Tulot vuoden alusta tämän maksun jälkeen (arvio; laskelman "Kertymä vuoden alusta" + ennusteet) */
   ytdAfter?: number
+  /** Varoitukset verokortista (esim. vuositulojen arvio ylittyy) */
+  taxWarnings: string[]
   /** Laskelma, jonka verokorttia ja prosentteja käytettiin */
   basis?: string
   expected: ExpectedPay
@@ -87,46 +90,56 @@ export function predictPayslip(payDate: string, profile: Profile, shifts: ShiftT
   }
   if (newYear) notes.push(`Uusi vuosi ${year}: TyEL- ja TVM-prosentit sekä verokortti voivat muuttua. Ennuste käyttää ${basis.payDate.slice(0, 4)} arvoja.`)
 
-  // Ennakonpidätys: verokortti + tuloraja; kertymä = pohjalaskelman kertymä + väliin jäävien maksujen ennuste
+  // Ennakonpidätys. Verokortti: Asetuksiin tallennettu, jos voimassa maksupäivänä; muuten pohjalaskelman.
+  // Tulorajan kertymä: pohjalaskelman ennakkorivin yksiköt (jos laskelma on saman verokortin ajalta),
+  // muuten verokortin voimaantulon jälkeen maksetut laskelmat; lisäksi väliin jäävien maksujen ennusteet.
   let net: number | undefined
   let cardIncomeBefore: number | undefined
   let ytdAfter: number | undefined
+  let taxWarnings: string[] = []
   const taxLine = basis?.lines.find((l) => l.kind === 'ennakko')
-  if (basis?.tax) {
-    const between = payDatesBetween(basis.payDate, payDate, profile.payRhythm).filter((d) => d > basis.payDate && d < payDate)
-    const mid = between.filter((d) => d.slice(0, 4) === year).reduce((a, d) => a + grossFor(d, profile, shifts, kta), 0)
-    // Tulorajaan laskettu tulo = laskelman ennakkorivin YKSIKÖT (tämän verokortin kertymä), ei vuoden alun kertymä
-    const counted = basis.tax.counted ?? taxLine?.units
-    if (counted === undefined && !newYear) notes.push('Laskelmalta ei löytynyt verokortin tulorajaan laskettua tuloa; arvio käyttää vain laskelman bruttoa.')
-    cardIncomeBefore = r2((newYear ? 0 : (counted ?? basis.gross)) + mid)
-    if (basis.ytd) ytdAfter = r2((newYear ? 0 : basis.ytd.taxable) + mid + gross)
+  const own = cardValid(profile.taxCard, payDate) ? profile.taxCard : undefined
+  const card = own ?? (basis?.tax ? { ...basis.tax, validFrom: '', validTo: '' } : undefined)
+  if (profile.taxCard && !own) notes.push(`Asetusten verokortti ei ole voimassa ${payDate.slice(8, 10)}.${payDate.slice(5, 7)}.${year}. Lisää uusi verokortti Asetuksiin.`)
+  if (card) {
+    // Uusi vuosi ilman uutta verokorttia: edellisen prosentit oletuksena, tuloraja alkaa alusta
+    const from = own ? own.validFrom : newYear ? `${year}-01-01` : basis!.payDate
+    // Saman verokortin aikainen pohjalaskelma, jonka kertymään voi luottaa
+    const sameCard = !!basis?.tax && (own ? basis.payDate >= own.validFrom && Math.abs(basis.tax.limit - own.limit) < 0.01 : !newYear)
+    const start = sameCard ? basis!.payDate : from
+    const paidSince = sameCard ? (basis!.tax!.counted ?? taxLine?.units ?? basis!.gross) : slips.filter((s) => s.payDate >= from && s.payDate < payDate).reduce((a, s) => a + s.gross, 0)
+    const have = new Set(slips.map((s) => s.payDate))
+    const between = payDatesBetween(start, payDate, profile.payRhythm).filter((d) => d >= from && d < payDate && !have.has(d) && (sameCard ? d > start : true))
+    const mid = between.reduce((a, d) => a + grossFor(d, profile, shifts, kta), 0)
+    cardIncomeBefore = r2(paidSince + mid)
     if (between.length) notes.push(`Kertymiin lisätty ${between.length} välissä olevan maksun ennuste (${eur(r2(mid))}), koska niiden laskelmia ei ole tallennettu.`)
-    const { p1, p2, limit } = basis.tax
-    const under = Math.max(0, Math.min(gross, limit - cardIncomeBefore))
-    const over = gross - under
-    const amount = r2((under * p1 + over * p2) / 100)
+    if (basis?.ytd && !newYear) ytdAfter = r2(basis.ytd.taxable + mid + gross)
+    const { p1, p2, limit } = card
+    const w = withholding(gross, cardIncomeBefore, card)
     deductions.push({
       kind: 'ennakko',
       code: taxLine?.code ?? '90000',
       label: 'Ennakonpidätys',
-      detail: over > 0 && under > 0 ? `${eur(r2(under))} × ${p1} % + ${eur(r2(over))} × ${p2} %` : `${eur(gross)} × ${over > 0 ? p2 : p1} %`,
-      amount,
+      detail: w.over > 0 && w.under > 0 ? `${eur(w.under)} × ${p1} % + ${eur(w.over)} × ${p2} %` : `${eur(gross)} × ${w.over > 0 ? p2 : p1} %`,
+      amount: w.amount,
     })
-    if (over > 0 && !newYear) {
+    notes.push(own ? 'Ennakonpidätys Asetuksiin tallennetun verokortin mukaan.' : newYear ? `Oletus: vuoden ${year} verokorttia ei ole, joten ennakonpidätys on laskettu edellisen verokortin prosenteilla ja tuloraja alkaa alusta. Lisää uusi verokortti Asetuksiin.` : `Ennakonpidätys laskelman ${basis!.payDate.slice(8, 10)}.${basis!.payDate.slice(5, 7)}. verotietojen mukaan (lisää verokortti Asetuksiin, niin saat myös varoituksen vuositulojen arvion ylittymisestä).`)
+    if (w.over > 0) {
       notes.push(
-        under > 0
-          ? `Verokortin tuloraja ${eur(limit)} ylittyy tässä maksussa: ${eur(r2(under))} pidätetään ${p1} % ja loput ${p2} %.`
-          : `Verokortin tuloraja ${eur(limit)} on jo ylittynyt (tulorajaan laskettu ${eur(cardIncomeBefore)}), joten koko maksusta pidätetään ${p2} % vuoden loppuun, ellei verokorttia muuteta.`,
+        w.under > 0
+          ? `Verokortin tuloraja ${eur(limit)} ylittyy tässä maksussa: ${eur(w.under)} pidätetään ${p1} % ja loput ${p2} %.`
+          : `Verokortin tuloraja ${eur(limit)} on jo ylittynyt (tulorajaan laskettu ${eur(cardIncomeBefore)}), joten koko maksusta pidätetään ${p2} %, ellei verokorttia muuteta.`,
       )
-    } else if (!newYear) notes.push(`Tulorajaan jäljellä ${eur(r2(limit - cardIncomeBefore - gross))} tämän maksun jälkeen.`)
+    } else notes.push(`Tulorajaan jäljellä ${eur(r2(limit - cardIncomeBefore - gross))} tämän maksun jälkeen.`)
+    if (own) taxWarnings = taxStatus(own, slips, mid + gross)?.warnings.filter((x) => !x.startsWith('Verokortin tuloraja')) ?? []
     net = r2(gross - deductions.reduce((a, d) => a + d.amount, 0))
   } else {
-    notes.push('Ennakonpidätystä ei voi laskea: tuo palkkalaskelma, josta verokortin prosentit ja tuloraja luetaan.')
+    notes.push('Ennakonpidätystä ei voi laskea: lisää verokortti Asetuksiin tai tuo palkkalaskelma, josta verotiedot luetaan.')
   }
 
   const assumed = expected.lines.filter((l) => l.certainty === 'oletus').map((l) => l.label.toLowerCase())
   if (assumed.length) notes.push(`Oletukseen perustuvat erät (merkitty): ${assumed.join(', ')}.`)
   if (expected.section10Amount) notes.push(`Mahdollinen § 10 -korvaus ${eur(expected.section10Amount)} ei ole mukana bruttossa.`)
 
-  return { payDate, schedule, lines, gross, deductions, net, cardIncomeBefore, ytdAfter, basis: basis?.payDate, expected, notes }
+  return { payDate, schedule, lines, gross, deductions, net, cardIncomeBefore, ytdAfter, taxWarnings, basis: basis?.payDate, expected, notes }
 }

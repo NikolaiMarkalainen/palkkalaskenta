@@ -9,6 +9,7 @@
   import {
     clearAll,
     countsQuery,
+    payslipsQuery,
     downloadBlob,
     exportBackup,
     importBackup,
@@ -40,6 +41,17 @@
   const today = todayIso()
   const pay = $derived(levelPay(p.region, p.level, p.step, today))
   const hourly = $derived((pay?.h ?? 0) + (Number(p.personalPart) || 0))
+
+  // ---- Verokortti ----
+  const slips = payslipsQuery()
+  const slipTax = $derived($slips?.find((s) => s.parsed.tax)?.parsed)
+  function addCard() {
+    const y = today.slice(0, 4)
+    p.taxCard = {
+      validFrom: `${y}-01-01`, validTo: `${y}-12-31`,
+      p1: slipTax?.tax?.p1 ?? 0, limit: slipTax?.tax?.limit ?? 0, p2: slipTax?.tax?.p2 ?? 0, annualEstimate: undefined,
+    }
+  }
 
   // ---- Tiedot ----
   const counts = countsQuery()
@@ -194,6 +206,54 @@
     </div>
   </Card>
 
+  <h2 class="section-title">Verokortti</h2>
+  <Card>
+    <div class="form">
+      <p class="subtle">
+        Verokortilla lasketaan tulevien maksujen ennakonpidätys ja varoitetaan, jos vuoden tulot ylittävät verokortin
+        vuositulojen arvion. Tallennetaan vain luvut tälle laitteelle, ei nimeä, henkilötunnusta eikä veronumeroa.
+        Tuotujen laskelmien pidätystä ei tarkisteta: se tulee suoraan Verohallinnon verokortista.
+      </p>
+      {#if p.taxCard}
+        <div class="two">
+          <label class="field">
+            <span>Voimassa alkaen</span>
+            <input type="date" bind:value={p.taxCard.validFrom} />
+          </label>
+          <label class="field">
+            <span>Voimassa asti</span>
+            <input type="date" bind:value={p.taxCard.validTo} />
+          </label>
+        </div>
+        <div class="three">
+          <label class="field">
+            <span>Ennakonpidätys-%</span>
+            <input type="number" inputmode="decimal" step="0.1" min="0" max="100" bind:value={p.taxCard.p1} />
+          </label>
+          <label class="field">
+            <span>Tuloraja €</span>
+            <input type="number" inputmode="decimal" step="0.01" min="0" bind:value={p.taxCard.limit} />
+          </label>
+          <label class="field">
+            <span>Lisäprosentti</span>
+            <input type="number" inputmode="decimal" step="0.1" min="0" max="100" bind:value={p.taxCard.p2} />
+          </label>
+        </div>
+        <label class="field">
+          <span>Arvio koko vuoden tuloista €</span>
+          <input type="number" inputmode="decimal" step="100" min="0" placeholder="esim. 20000" bind:value={p.taxCard.annualEstimate} />
+          <span class="subtle">Verokortin alaosassa. Jos tulosi ylittävät arvion, pidätys voi jäädä liian pieneksi.</span>
+        </label>
+        <span class="subtle">
+          Muutosverokortissa tulorajaan lasketaan vain voimaantulon jälkeen maksettu palkka. Vuoden alussa tarvitaan uusi verokortti.
+        </span>
+        <button class="btn remove" onclick={() => (p.taxCard = undefined)}>Poista verokortti</button>
+      {:else}
+        <button class="btn" onclick={addCard}>＋ Lisää verokortti{slipTax?.tax ? ' (prosentit laskelmalta)' : ''}</button>
+      {/if}
+    </div>
+  </Card>
+
   <h2 class="section-title">Omat lisäerät</h2>
   <Card>
     <div class="form">
@@ -292,6 +352,7 @@
   .seg label.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
   .seg input { position: absolute; opacity: 0; pointer-events: none; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .field { display: flex; flex-direction: column; }
   select, input[type='number'], input[type='date'] {
     min-height: 44px;

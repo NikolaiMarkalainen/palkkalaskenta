@@ -76,6 +76,20 @@ export type Level = 'I' | 'II' | 'III' | 'IIIA' | 'IV' | 'IVA' | 'V'
 export type Step = 'perus' | '2v' | '7v'
 
 /** Käyttäjän oma toistuva palkkaerä (esim. vaatehuoltokorvaus, kiinteä lisä) */
+export interface TaxCard {
+  /** Voimassa alkaen (muutosverokortti: tulorajaan lasketaan tästä päivästä maksettu tulo) */
+  validFrom: string
+  validTo: string
+  /** Ennakonpidätysprosentti */
+  p1: number
+  /** Tuloraja, € */
+  limit: number
+  /** Lisäprosentti tulorajan ylittävästä tulosta */
+  p2: number
+  /** Verokortin "Arvio koko vuoden tuloista", € */
+  annualEstimate?: number
+}
+
 export interface ExtraItem {
   id: string
   name: string
@@ -100,6 +114,8 @@ export interface Profile {
   extras: ExtraItem[]
   /** Työsopimuksen vähimmäistyöaika kolmiviikkoisjaksossa (h); 0 = nollatuntisopimus. Sen ja ylityörajan väli = lisätyö */
   contractHours?: number
+  /** Verokortti (vain luvut; ei nimeä, henkilötunnusta tai veronumeroa) */
+  taxCard?: TaxCard
   /** Keskituntiansio € (§ 34), jos laskelmalta ei saada; käytetään sairausaikaan ja § 10 -korvaukseen */
   kta?: number
   /** Ylityöraja kolmiviikkoisjaksossa (§ 29: 120 h; tasoittumisjaksossa listan tunnit, esim. 128 tai 112) */

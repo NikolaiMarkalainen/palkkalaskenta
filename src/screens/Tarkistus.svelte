@@ -143,12 +143,12 @@
         <Card pad={false}>
           <ul class="checks">
             {#each inGroup(g.id) as c (c.id)}
-              <li class={c.status}>
+              <li class={c.info ? 'info' : c.status}>
                 <button class="head" aria-expanded={open === c.id} onclick={() => (open = open === c.id ? null : c.id)}>
-                  <span class="icon {c.status}" aria-hidden="true"></span>
+                  <span class="icon {c.info ? 'info' : c.status}" aria-hidden="true"></span>
                   <span class="label">
                     <strong>{c.label}</strong>
-                    <span class="subtle">{c.detail}{#if c.ref} · <span class="ref">{c.ref.startsWith('§') ? `TES ${c.ref}` : c.ref}</span>{/if}</span>
+                    <span class="subtle">{c.detail}{#if c.ref} · <span class="ref">{c.ref.startsWith('§') ? `TES ${c.ref}` : c.ref}</span>{/if}{#if c.info} · tieto{/if}</span>
                   </span>
                   <span class="amount num">
                     {#if c.status === 'ok' || c.diff === undefined}
@@ -222,6 +222,7 @@
   .icon.ok { background: var(--ok); }
   .icon.warn { background: var(--warn); }
   .icon.err { background: var(--err); }
+  .icon.info { background: none; border: 2px solid var(--ink-3); }
   li.err { background: color-mix(in srgb, var(--err-soft) 55%, transparent); }
   li.warn { background: color-mix(in srgb, var(--warn-soft) 55%, transparent); }
   .body { padding: 0 16px 14px 48px; display: flex; flex-direction: column; gap: 8px; font-size: 0.92rem; }

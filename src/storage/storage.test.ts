@@ -142,3 +142,21 @@ describe('varmuuskopio', () => {
     expect(await db.shifts.count()).toBe(1) // ei muutoksia
   })
 })
+
+describe('laskelmien uudelleenluku', async () => {
+  const { refreshPayslips } = await import('./index')
+  it('ilman PDF:ää tai uudella versiolla ei tehdä mitään', async () => {
+    await savePayslip(slip('2027-03-15'))
+    expect(await refreshPayslips()).toBe(0)
+    const id = (await db.payslips.toArray())[0].id
+    await db.payslips.update(id, { parserVersion: undefined })
+    expect(await refreshPayslips()).toBe(0) // ei fileId:tä
+  })
+  it('rikkinäinen PDF jättää vanhan jäsennyksen', async () => {
+    await savePayslip(slip('2027-03-15', 123), pdf('l.pdf'))
+    const p = (await db.payslips.toArray())[0]
+    await db.payslips.update(p.id, { parserVersion: 1 })
+    expect(await refreshPayslips()).toBe(0)
+    expect((await db.payslips.get(p.id))?.parsed.gross).toBe(123)
+  })
+})

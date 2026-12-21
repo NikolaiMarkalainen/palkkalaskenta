@@ -1,5 +1,5 @@
 import { listPeriods, periodOf, todayIso, type Period } from '../core/periods'
-import { allShiftDates, defaultProfile, profileQuery } from '../storage'
+import { allShiftDates, defaultProfile, profileQuery, refreshPayslips } from '../storage'
 import type { Profile } from './types'
 
 /** Tallennetuista tiedoista johdettu sovelluksen tila (päivittyy automaattisesti, kun tietokanta muuttuu). */
@@ -14,6 +14,9 @@ profileQuery().subscribe((p) => {
   app.ready = true
 })
 allShiftDates().subscribe((d) => (app.shiftDates = d))
+
+// Vanhalla jäsentimellä luetut laskelmat päivitetään taustalla tallennetuista PDF:istä
+refreshPayslips().catch(() => {})
 
 /** Näkymien yhteinen valinta: palkanmaksujakso (tyhjä = kuluva jakso). */
 export const ui = $state({ periodId: '', payslipId: '', forecastDate: '' })

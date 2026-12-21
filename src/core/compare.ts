@@ -23,6 +23,8 @@ export interface Check {
   status: CheckStatus
   ref: string
   explanation?: string
+  /** Pelkkä tieto (esim. ennakonpidätys virallisesta verokortista): ei lasketa tarkistuksiin */
+  info?: boolean
 }
 
 export interface Comparison {
@@ -308,30 +310,35 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
   pctCheck('tyel', 'Työeläkemaksu (TyEL)', 'TyEL-laki')
   pctCheck('tvm', 'Työttömyysvakuutusmaksu', 'TVM-laki')
 
+  // Ennakonpidätys tulee Verohallinnon verokortista: näytetään tietona (miten pidätys muodostui), ei tarkisteta.
   const tax = deductions.find((l) => l.kind === 'ennakko')
-  if (tax && slip.tax && tax.units !== undefined) {
-    // YKSIKÖT = tulojen kertymä tämän palkan jälkeen; tuloraja jakaa palkan kahteen prosenttiin
-    // YKSIKÖT = tämän verokortin tulorajaan laskettu tulo tämä maksu mukaan lukien
-    const before = tax.units - slip.gross
-    const under = Math.max(0, Math.min(slip.gross, slip.tax.limit - before))
-    const over = slip.gross - under
-    const calc = r2((under * slip.tax.p1 + over * slip.tax.p2) / 100)
-    const ok = Math.abs(calc - Math.abs(tax.total)) <= 0.05
+  if (tax) {
+    let detail = 'Verokortin mukaan'
+    let explanation: string | undefined
+    if (slip.tax && tax.units !== undefined) {
+      // YKSIKÖT = tämän verokortin tulorajaan laskettu tulo tämä maksu mukaan lukien
+      const before = tax.units - slip.gross
+      const under = Math.max(0, Math.min(slip.gross, slip.tax.limit - before))
+      const over = slip.gross - under
+      detail = over > 0 && under > 0 ? `${eur(r2(under))} × ${slip.tax.p1} % + ${eur(r2(over))} × ${slip.tax.p2} %` : `${eur(slip.gross)} × ${over > 0 ? slip.tax.p2 : slip.tax.p1} %`
+      explanation =
+        (over > 0
+          ? under > 0
+            ? `Verokortin tuloraja ${eur(slip.tax.limit)} ylittyi tässä palkassa: tulorajaan laskettu tulo oli ennen maksua ${eur(r2(before))}, joten ${eur(r2(under))} pidätettiin ${slip.tax.p1} %:lla ja ${eur(r2(over))} ${slip.tax.p2} %:lla. Loppuvuoden palkoista pidätetään ${slip.tax.p2} %, ellei verokorttia muuteta.`
+            : `Verokortin tuloraja ${eur(slip.tax.limit)} oli jo ylittynyt, joten pidätys on lisäprosentin ${slip.tax.p2} % mukainen.`
+          : `Pidätys verokortin perusprosentilla ${slip.tax.p1} %. Tulorajaan (${eur(slip.tax.limit)}) on jäljellä ${eur(r2(slip.tax.limit - tax.units))}.`) +
+        (slip.ytd ? ` Tulot vuoden alusta ${eur(slip.ytd.taxable)} ovat eri luku: tulorajaan lasketaan vain tämän verokortin voimaantulon jälkeinen tulo.` : '')
+    }
     checks.push({
       id: 'vah-ennakko',
       group: 'vahennykset',
       label: 'Ennakonpidätys',
-      detail: over > 0 ? `${eur(r2(under))} × ${slip.tax.p1} % + ${eur(r2(over))} × ${slip.tax.p2} %` : `${eur(slip.gross)} × ${slip.tax.p1} %`,
-      expected: calc,
+      detail,
       paid: Math.abs(tax.total),
-      diff: r2(Math.abs(tax.total) - calc),
-      status: ok ? 'ok' : 'warn',
+      status: 'ok',
+      info: true,
       ref: 'Verokortti',
-      explanation: ok
-        ? over > 0
-          ? `Verokortin tuloraja ${eur(slip.tax.limit)} ylittyi tässä palkassa: tulorajaan laskettu tulo oli ennen maksua ${eur(r2(before))}, joten ${eur(r2(under))} pidätettiin ${slip.tax.p1} %:lla ja ${eur(r2(over))} ${slip.tax.p2} %:lla. Loppuvuoden palkoista pidätetään ${slip.tax.p2} %, ellei verokorttia muuteta.${slip.ytd ? ` (Tulot vuoden alusta ${eur(slip.ytd.taxable)} ovat eri luku: tulorajaan lasketaan vain tämän verokortin voimaantulon jälkeinen tulo.)` : ''}`
-          : undefined
-        : `Verokortin (${slip.tax.p1} % / ${slip.tax.p2} %, tuloraja ${eur(slip.tax.limit)}) mukaan pidätys olisi ${eur(calc)}, laskelmalla ${eur(Math.abs(tax.total))}.`,
+      explanation,
     })
   }
   const netCalc = r2(slip.gross + sum(deductions.map((l) => l.total)))
@@ -391,7 +398,7 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
   const expectedGross = r2(expected.gross)
   const paidGross = slip.gross
   const counts = { ok: 0, warn: 0, err: 0 }
-  for (const c of checks) counts[c.status]++
+  for (const c of checks) if (!c.info) counts[c.status]++
   return {
     checks,
     expectedGross,

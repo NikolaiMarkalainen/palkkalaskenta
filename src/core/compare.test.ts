@@ -190,9 +190,13 @@ describe('ennakonpidätys tulorajan ylittyessä', () => {
     expect(byId(c, 'vah-netto')?.status).toBe('ok')
   })
 
-  it('väärä pidätys → huomio', () => {
+  it('pidätys on tieto (virallinen verokortti), ei tarkistus; ei lasketa kunnossa-määrään', () => {
     const c = compare(e, editLine(fixedNet, 'ennakko', (l) => ({ ...l, total: l.total - 20 })))
-    expect(byId(c, 'vah-ennakko')?.status).toBe('warn')
+    expect(byId(c, 'vah-ennakko')).toMatchObject({ status: 'ok', info: true, paid: Math.abs(-tax - 20) })
+    expect(byId(c, 'vah-ennakko')?.expected).toBeUndefined()
+    // laskelman oma laskutoimitus (netto) tarkistetaan edelleen
+    expect(byId(c, 'vah-netto')?.status).not.toBe('ok')
+    expect(c.counts.ok).toBe(c.checks.filter((x) => x.status === 'ok' && !x.info).length)
   })
 })
 
