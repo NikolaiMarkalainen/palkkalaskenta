@@ -1,6 +1,7 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
   import PayShifts from '../components/PayShifts.svelte'
+  import SourceFiles from '../components/SourceFiles.svelte'
   import PayslipPicker, { type PickerItem } from '../components/PayslipPicker.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
   import { checkPay } from '../core/check'
@@ -94,6 +95,8 @@
       <button class="btn block" onclick={() => go('laskelmat')}>Tuo laskelma</button>
     </Card>
   {/if}
+
+  <Card><SourceFiles payslipFileId={slip?.fileId} range={sch.needed} rhythm={app.profile.payRhythm} /></Card>
 
   <Card><PayShifts schedule={sch} shifts={$shiftsQ ?? []} /></Card>
 

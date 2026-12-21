@@ -143,6 +143,32 @@ export async function openFile(id: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
+/** Lataa tallennetun tiedoston laitteelle alkuperäisellä nimellä */
+export async function downloadFile(id: string): Promise<void> {
+  const f = await db.files.get(id)
+  if (!f) return
+  const url = URL.createObjectURL(f.blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = f.name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** Tiedostojen tiedot (ilman sisältöä) tunnisteiden tai jaksojen mukaan */
+export function fileInfoQuery(ids: string[], periodIds: string[], kind?: FileKind) {
+  return liveQuery(async () => {
+    const byId = ids.length ? (await db.files.bulkGet(ids)).filter((f): f is NonNullable<typeof f> => !!f) : []
+    const byPeriod = periodIds.length ? await db.files.where('periodId').anyOf(periodIds).toArray() : []
+    const seen = new Set<string>()
+    return [...byId, ...byPeriod.filter((f) => !kind || f.kind === kind)]
+      .filter((f) => !seen.has(f.id) && seen.add(f.id))
+      .map(({ blob: _b, ...meta }) => meta)
+  })
+}
+
 // ---------- Palkkalaskelmat ----------
 
 /** Tallentaa luetun laskelman ja sen PDF:n. Sama maksupäivä korvaa aiemman laskelman. */

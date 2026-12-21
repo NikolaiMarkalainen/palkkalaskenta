@@ -13,7 +13,7 @@
   import { date, money } from '../lib/format'
   import { go } from '../lib/router.svelte'
   import { app, ui } from '../lib/state.svelte'
-  import { deletePayslip, openFile, payslipsQuery, requestPersistence, savePayslip, shiftsBetween } from '../storage'
+  import { deletePayslip, downloadFile, openFile, payslipsQuery, requestPersistence, savePayslip, shiftsBetween } from '../storage'
 
   const slips = payslipsQuery()
   const allShifts = shiftsBetween('0000-01-01', '9999-12-31')
@@ -227,7 +227,10 @@
               <div class="actions">
                 {#if s.fileId}
                   <button class="iconbtn" onclick={() => openFile(s.fileId!)}>
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5" /></svg>PDF
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5" /></svg>Avaa PDF
+                  </button>
+                  <button class="iconbtn" onclick={() => downloadFile(s.fileId!)}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>Lataa
                   </button>
                 {/if}
                 <button class="iconbtn danger" onclick={() => remove(s.id, s.payDate)} aria-label="Poista laskelma {date(s.payDate)}">
