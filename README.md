@@ -8,6 +8,7 @@ tasopalkka, ylityö, ilta-, yö- ja lauantailisät, sunnuntai- ja pyhäkorotukse
   puhelimeen (PWA). Varmuuskopio otetaan viemällä tiedot tiedostoon.
 
 **Tila:** vuorot, asetukset ja PDF:t tallentuvat laitteelle (IndexedDB), ja varmuuskopion voi viedä ja tuoda.
+Vuorot näkyvät kuukausikalenterissa, ja TyövuoroVelhon "Toteutuneet työvuorot" -PDF:n voi tuoda suoraan.
 Vuorot jaetaan automaattisesti ilta-, yö-, lauantai-, sunnuntai- ja pyhätunteihin. Seuraavaksi palkan laskenta ja vertailu.
 
 ## Kehitys

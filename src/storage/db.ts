@@ -13,6 +13,10 @@ export interface StoredShift {
   /** HH:MM; jos ≤ start, vuoro päättyy seuraavana päivänä */
   end: string
   note?: string
+  /** Työvuorokoodi tuodusta tulosteesta (esim. 9HNI) */
+  code?: string
+  /** Mistä vuoro tuli: käsin syötetty vai tuotu tulosteesta */
+  source?: 'manual' | 'velho'
   createdAt: string
   updatedAt: string
 }

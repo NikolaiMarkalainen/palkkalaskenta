@@ -39,7 +39,7 @@ export type ShiftInput = Pick<StoredShift, 'date' | 'start' | 'end' | 'note'>
 
 export async function addShift(input: ShiftInput): Promise<string> {
   const id = newId()
-  await db.shifts.add({ ...clean(input), id, createdAt: now(), updatedAt: now() })
+  await db.shifts.add({ ...clean(input), source: 'manual', id, createdAt: now(), updatedAt: now() })
   return id
 }
 
@@ -56,6 +56,31 @@ export function shiftsBetween(from: string, to: string) {
   return liveQuery(async () => {
     const rows = await db.shifts.where('date').between(from, to, true, true).toArray()
     return rows.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
+  })
+}
+
+/** Kertahaku (ei reaktiivinen), esim. tuonnin päällekkäisyystarkistukseen. */
+export async function getShiftsBetween(from: string, to: string): Promise<StoredShift[]> {
+  return db.shifts.where('date').between(from, to, true, true).toArray()
+}
+
+export interface ShiftImport {
+  add: (ShiftInput & { code?: string })[]
+  /** Korvattavien (päällekkäisten) vuorojen id:t */
+  remove: string[]
+  /** Tallennetaan tuotu PDF jakson tiedostoksi */
+  file?: { file: File; periodId: string }
+}
+
+/** Tallentaa tuonnin yhtenä transaktiona: joko kaikki tai ei mitään. */
+export async function importShifts({ add, remove, file }: ShiftImport): Promise<void> {
+  const t = now()
+  await db.transaction('rw', db.shifts, db.files, async () => {
+    await db.shifts.bulkDelete(remove)
+    await db.shifts.bulkAdd(
+      add.map((s) => ({ ...clean(s), ...(s.code ? { code: s.code } : {}), source: 'velho' as const, id: newId(), createdAt: t, updatedAt: t })),
+    )
+    if (file) await addFile(file.file, 'shiftlist', file.periodId)
   })
 }
 

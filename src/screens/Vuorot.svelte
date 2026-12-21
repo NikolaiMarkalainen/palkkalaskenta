@@ -1,13 +1,15 @@
 <script lang="ts">
+  import Calendar from '../components/Calendar.svelte'
   import Card from '../components/Card.svelte'
   import HoursBar from '../components/HoursBar.svelte'
-  import PeriodPicker from '../components/PeriodPicker.svelte'
+  import ImportSheet from '../components/ImportSheet.svelte'
   import ShiftSheet from '../components/ShiftSheet.svelte'
   import StoredFiles from '../components/StoredFiles.svelte'
+  import { dayInfo } from '../core/holidays'
+  import { periodOf, todayIso } from '../core/periods'
   import { splitShift } from '../core/shiftHours'
-  import { todayIso } from '../core/periods'
   import { date, day, hm } from '../lib/format'
-  import { periods, selectPeriodOf, selectedPeriod, ui } from '../lib/state.svelte'
+  import { app, ui } from '../lib/state.svelte'
   import type { HourCategory } from '../lib/types'
   import {
     addShift,
@@ -19,12 +21,32 @@
     type StoredShift,
   } from '../storage'
 
-  const period = $derived(selectedPeriod())
-  const query = $derived(shiftsBetween(period.start, period.end))
-  const rows = $derived(($query ?? []).map((s) => ({ ...s, ...splitShift(s) })))
+  const today = todayIso()
+  let selectedDate = $state(today)
+  let month = $state(today.slice(0, 7))
+  let view = $state<'kalenteri' | 'lista'>('kalenteri')
+
+  const period = $derived(periodOf(selectedDate, app.profile.payRhythm))
+  $effect(() => {
+    ui.periodId = period.id
+  })
+
+  // Kalenterin näkyvä alue (6 viikkoa) ja valitun palkanmaksujakson vuorot
+  const shift = (d: string, n: number) => {
+    const [y, m, dd] = d.split('-').map(Number)
+    const t = new Date(y, m - 1, dd + n)
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+  }
+  const monthQuery = $derived(shiftsBetween(shift(`${month}-01`, -7), shift(`${month}-01`, 42)))
+  const periodQuery = $derived(shiftsBetween(period.start, period.end))
+  const split = (list: StoredShift[] | undefined) => (list ?? []).map((s) => ({ ...s, ...splitShift(s) }))
+  const monthRows = $derived(split($monthQuery))
+  const rows = $derived(split($periodQuery))
+  const dayRows = $derived(monthRows.filter((s) => s.date === selectedDate))
+  const selectedInfo = $derived(dayInfo(selectedDate))
+
   const sum = (k: HourCategory) => rows.reduce((a, s) => a + (s.hours[k] ?? 0), 0)
   const total = $derived(rows.reduce((a, s) => a + s.total, 0))
-
   const totals: { key: HourCategory; label: string; color: string }[] = [
     { key: 'ilta', label: 'Ilta 18–22', color: 'var(--c-ilta)' },
     { key: 'yo', label: 'Yö 22–06', color: 'var(--c-yo)' },
@@ -37,39 +59,136 @@
     { key: 'erlaYo', label: 'ErLa yö', color: 'var(--c-erla)' },
   ]
 
-  // Lomake: undefined = suljettu, null = uusi vuoro, olio = muokattava vuoro
-  let editing = $state<StoredShift | null | undefined>(undefined)
+  const monthName = $derived.by(() => {
+    const [y, m] = month.split('-').map(Number)
+    const name = new Date(y, m - 1, 1).toLocaleDateString('fi-FI', { month: 'long' })
+    return `${name[0].toUpperCase()}${name.slice(1)} ${y}`
+  })
+  function moveMonth(n: number) {
+    const [y, m] = month.split('-').map(Number)
+    const t = new Date(y, m - 1 + n, 1)
+    month = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}`
+  }
+  function selectDay(d: string) {
+    selectedDate = d
+    if (d.slice(0, 7) !== month) month = d.slice(0, 7)
+  }
+  function goToday() {
+    selectDay(today)
+  }
 
+  // ---- Lomakkeet ----
+  // undefined = suljettu, null = uusi vuoro, olio = muokattava vuoro
+  let editing = $state<StoredShift | null | undefined>(undefined)
   const defaults = $derived.by((): ShiftInput => {
-    const last = rows.at(-1)
-    const today = todayIso()
-    const d = today >= period.start && today <= period.end ? today : period.start
-    return { date: d, start: last?.start ?? '14:00', end: last?.end ?? '22:00' }
+    const last = rows.at(-1) ?? monthRows.at(-1)
+    return { date: selectedDate, start: last?.start ?? '14:00', end: last?.end ?? '22:00' }
   })
 
   async function save(input: ShiftInput) {
     if (editing) await updateShift(editing.id, input)
     else {
       await addShift(input)
-      requestPersistence() // pyydä selainta säilyttämään tiedot pysyvästi
+      requestPersistence()
     }
     editing = undefined
-    if (input.date < period.start || input.date > period.end) selectPeriodOf(input.date)
+    selectDay(input.date)
   }
-
   async function remove() {
     if (editing) await deleteShift(editing.id)
     editing = undefined
   }
+
+  let importFile = $state<File | undefined>()
+  let importInput: HTMLInputElement
+  function pickImport() {
+    const f = importInput.files?.[0]
+    importInput.value = ''
+    if (f) importFile = f
+  }
+  function imported(first?: string) {
+    importFile = undefined
+    if (first) selectDay(first)
+  }
 </script>
 
 <div class="stack">
-  <PeriodPicker items={periods()} selected={period.id} onselect={(id) => (ui.periodId = id)} />
+  <div class="toolbar">
+    <button class="btn primary" onclick={() => importInput.click()}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+      Tuo vuorotuloste
+    </button>
+    <button class="btn" onclick={() => (editing = null)}>＋ Lisää vuoro</button>
+    <input bind:this={importInput} type="file" accept="application/pdf,.pdf" hidden onchange={pickImport} />
+  </div>
+
+  <div class="seg" role="tablist" aria-label="Näkymä">
+    <button role="tab" aria-selected={view === 'kalenteri'} class={{ on: view === 'kalenteri' }} onclick={() => (view = 'kalenteri')}>Kalenteri</button>
+    <button role="tab" aria-selected={view === 'lista'} class={{ on: view === 'lista' }} onclick={() => (view = 'lista')}>Jakson vuorot</button>
+  </div>
+
+  {#if view === 'kalenteri'}
+    <Card>
+      <div class="monthbar">
+        <button class="nav" aria-label="Edellinen kuukausi" onclick={() => moveMonth(-1)}>‹</button>
+        <h2>{monthName}</h2>
+        <button class="nav" aria-label="Seuraava kuukausi" onclick={() => moveMonth(1)}>›</button>
+        {#if selectedDate !== today}<button class="todaybtn" onclick={goToday}>Tänään</button>{/if}
+      </div>
+      <Calendar {month} shifts={monthRows} selected={selectedDate} range={period} {today} onselect={selectDay} />
+      <div class="legend subtle">
+        <span><i style:background="var(--c-normal)"></i>Päivä</span>
+        <span><i style:background="var(--c-ilta)"></i>Ilta</span>
+        <span><i style:background="var(--c-yo)"></i>Yö</span>
+        <span><i style:background="var(--c-su)"></i>Su/pyhä</span>
+        <span><i class="range"></i>Valittu jakso</span>
+      </div>
+    </Card>
+
+    <Card>
+      <div class="dayhead spread">
+        <div>
+          <h2>{day(selectedDate)}{selectedDate.slice(0, 4) !== today.slice(0, 4) ? selectedDate.slice(0, 4) : ''}</h2>
+          {#if selectedInfo.name}
+            <span class={['holname', selectedInfo.type]}>{selectedInfo.name} · {selectedInfo.type === 'erla' ? '+50 %' : '+100 %'}</span>
+          {/if}
+        </div>
+        <button class="btn" onclick={() => (editing = null)}>＋ Lisää</button>
+      </div>
+      {#if dayRows.length}
+        <ul class="shifts">
+          {#each dayRows as s (s.id)}
+            <li>
+              <button onclick={() => (editing = s)}>
+                <div class="when">
+                  <strong class="num">{s.start}–{s.end}</strong>
+                  <span class="subtle">{hm(s.total)} h{#if s.overnight} · yön yli{/if}{#if s.code} · {s.code}{/if}</span>
+                </div>
+                <div class="what">
+                  <HoursBar hours={s.hours} total={s.total} />
+                  <span class="tags">
+                    {#if s.hours.ilta}<span class="tag ilta">Ilta {hm(s.hours.ilta)}</span>{/if}
+                    {#if s.hours.yo}<span class="tag yo">Yö {hm(s.hours.yo)}</span>{/if}
+                    {#if s.hours.la}<span class="tag la">La {hm(s.hours.la)}</span>{/if}
+                    {#if s.hours.su}<span class="tag su">Su {hm(s.hours.su)}</span>{/if}
+                    {#if s.hours.erla}<span class="tag erla">ErLa {hm(s.hours.erla)}</span>{/if}
+                  </span>
+                  {#if s.note}<span class="subtle">{s.note}</span>{/if}
+                </div>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted none">Ei vuoroja tänä päivänä.</p>
+      {/if}
+    </Card>
+  {/if}
 
   <Card>
     <div class="spread">
       <div>
-        <span class="subtle">{date(period.start)} – {date(period.end)} · maksu {date(period.payDate)}</span>
+        <span class="subtle">Jakso {date(period.start)} – {date(period.end)} · maksu {date(period.payDate)}</span>
         <p class="big num">{hm(total)} h</p>
       </div>
       <span class="subtle count">{rows.length} {rows.length === 1 ? 'vuoro' : 'vuoroa'}</span>
@@ -83,76 +202,85 @@
         </div>
       {/each}
     </div>
+    <div class="files">
+      <StoredFiles periodId={period.id} kind="shiftlist" buttonLabel="Liitä tuloste jaksoon (PDF)" />
+    </div>
   </Card>
 
-  <div class="actions">
-    <button class="btn primary" onclick={() => (editing = null)}>＋ Lisää vuoro</button>
-    <StoredFiles periodId={period.id} kind="shiftlist" buttonLabel="Tallenna vuorotuloste" />
-  </div>
-
-  <h2 class="section-title">Vuorot</h2>
-  {#if rows.length}
-    <Card pad={false}>
-      <ul class="shifts">
-        {#each rows as s (s.id)}
-          <li>
-            <button onclick={() => (editing = s)}>
-              <div class="when">
-                <strong>{day(s.date)}</strong>
-                <span class="num">{s.start}–{s.end}</span>
-              </div>
-              <div class="what">
-                <div class="spread">
-                  <span class="num">{hm(s.total)} h</span>
-                  <span class="tags">
-                    {#if s.hours.la}<span class="tag la">La {hm(s.hours.la)}</span>{/if}
-                    {#if s.hours.su}<span class="tag su">Su {hm(s.hours.su)}</span>{/if}
-                    {#if s.hours.erla}<span class="tag erla">ErLa {hm(s.hours.erla)}</span>{/if}
-                  </span>
+  {#if view === 'lista'}
+    <h2 class="section-title">Jakson vuorot</h2>
+    {#if rows.length}
+      <Card pad={false}>
+        <ul class="shifts list">
+          {#each rows as s (s.id)}
+            <li>
+              <button onclick={() => (editing = s)}>
+                <div class="when">
+                  <strong>{day(s.date)}</strong>
+                  <span class="num">{s.start}–{s.end}</span>
                 </div>
-                <HoursBar hours={s.hours} total={s.total} />
-                {#each s.days.filter((d) => d.name) as d (d.date)}<span class="subtle">📅 {d.name}</span>{/each}
-                {#if s.note}<span class="subtle">{s.note}</span>{/if}
-              </div>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </Card>
-    <div class="legend subtle">
-      <span><i style:background="var(--c-normal)"></i>Päivä</span>
-      <span><i style:background="var(--c-ilta)"></i>Ilta</span>
-      <span><i style:background="var(--c-yo)"></i>Yö</span>
-    </div>
-  {:else}
-    <Card>
-      <div class="empty">
-        <h2>Ei vuoroja tällä jaksolla</h2>
-        <p class="muted">Lisää vuorot, niin lasken ilta-, yö-, lauantai- ja sunnuntaitunnit automaattisesti.</p>
-      </div>
-    </Card>
+                <div class="what">
+                  <div class="spread">
+                    <span class="num">{hm(s.total)} h</span>
+                    <span class="tags">
+                      {#if s.hours.la}<span class="tag la">La {hm(s.hours.la)}</span>{/if}
+                      {#if s.hours.su}<span class="tag su">Su {hm(s.hours.su)}</span>{/if}
+                      {#if s.hours.erla}<span class="tag erla">ErLa {hm(s.hours.erla)}</span>{/if}
+                    </span>
+                  </div>
+                  <HoursBar hours={s.hours} total={s.total} />
+                  {#each s.days.filter((d) => d.name) as d (d.date)}<span class="subtle">📅 {d.name}</span>{/each}
+                </div>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </Card>
+    {:else}
+      <Card><p class="muted none">Ei vuoroja tällä jaksolla.</p></Card>
+    {/if}
   {/if}
 </div>
 
 {#if editing !== undefined}
-  <ShiftSheet
-    shift={editing ?? undefined}
-    {defaults}
-    onsave={save}
-    ondelete={editing ? remove : undefined}
-    onclose={() => (editing = undefined)}
-  />
+  <ShiftSheet shift={editing ?? undefined} {defaults} onsave={save} ondelete={editing ? remove : undefined} onclose={() => (editing = undefined)} />
+{/if}
+
+{#if importFile}
+  <ImportSheet file={importFile} ondone={imported} onclose={() => (importFile = undefined)} />
 {/if}
 
 <style>
+  .toolbar { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; }
+  .toolbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+  }
+  .seg button { min-height: 36px; border: 0; border-radius: 9px; background: none; font-weight: 650; font-size: 0.9rem; color: var(--ink-2); cursor: pointer; }
+  .seg button.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+
+  .monthbar { display: grid; grid-template-columns: 40px 1fr 40px auto; align-items: center; gap: 4px; margin-bottom: 8px; }
+  .monthbar h2 { text-align: center; }
+  .nav { width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 1.3rem; line-height: 1; cursor: pointer; }
+  .todaybtn { border: 0; background: var(--brand-soft); color: var(--brand); font-weight: 700; font-size: 0.8rem; border-radius: 999px; padding: 6px 10px; cursor: pointer; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: center; margin-top: 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .legend i.range { background: var(--brand-soft); border: 1px solid var(--brand); }
+
+  .dayhead { margin-bottom: 8px; }
+  .holname { font-size: 0.82rem; font-weight: 650; color: var(--c-su); }
+  .holname.erla { color: var(--c-erla); }
+  .none { padding: 4px 0; }
+
   .big { font-size: 1.8rem; font-weight: 750; }
   .count { white-space: nowrap; align-self: flex-start; }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 8px;
-    margin-top: 12px;
-  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 12px; }
   .cell {
     display: grid;
     grid-template-columns: 10px minmax(0, 1fr) auto;
@@ -165,30 +293,29 @@
   .cell.zero { opacity: 0.5; }
   .cell .subtle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .swatch { width: 10px; height: 10px; border-radius: 3px; }
-  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .files { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 
   .shifts { list-style: none; margin: 0; padding: 0; }
   .shifts li + li { border-top: 1px solid var(--line); }
   .shifts button {
     display: grid;
-    grid-template-columns: 92px 1fr;
+    grid-template-columns: 100px 1fr;
     gap: 12px;
     width: 100%;
-    padding: 12px 16px;
+    padding: 10px 0;
     border: 0;
     background: none;
     text-align: left;
     cursor: pointer;
   }
+  .shifts.list button { padding: 12px 16px; grid-template-columns: 92px 1fr; }
   .when { display: flex; flex-direction: column; font-size: 0.9rem; }
-  .what { display: flex; flex-direction: column; gap: 6px; }
-  .tags { display: flex; gap: 4px; }
+  .what { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; }
   .tag { font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 6px; color: #fff; }
+  .tag.ilta { background: var(--c-ilta); }
+  .tag.yo { background: var(--c-yo); }
   .tag.la { background: var(--c-la); }
   .tag.su { background: var(--c-su); }
   .tag.erla { background: var(--c-erla); }
-  .legend { display: flex; gap: 14px; justify-content: center; }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-  .empty { text-align: center; padding: 14px 6px; display: flex; flex-direction: column; gap: 6px; }
 </style>
