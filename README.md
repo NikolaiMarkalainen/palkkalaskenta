@@ -9,7 +9,10 @@ tasopalkka, ylityö, ilta-, yö- ja lauantailisät, sunnuntai- ja pyhäkorotukse
 
 **Tila:** vuorot, asetukset ja PDF:t tallentuvat laitteelle (IndexedDB), ja varmuuskopion voi viedä ja tuoda.
 Vuorot näkyvät kuukausikalenterissa, ja TyövuoroVelhon "Toteutuneet työvuorot" -PDF:n voi tuoda suoraan.
-Vuorot jaetaan automaattisesti ilta-, yö-, lauantai-, sunnuntai- ja pyhätunteihin. Seuraavaksi palkan laskenta ja vertailu.
+Vuorot jaetaan automaattisesti ilta-, yö-, lauantai-, sunnuntai- ja pyhätunteihin.
+Palkkalaskelman PDF luetaan erä kerrallaan ja verrataan vuoroista laskettuun palkkaan: tunnit, tuntipalkka,
+lisät, sunnuntai- ja erityislauantaikorotukset, ylityö (viikko tai 3 viikon jakso maksurytmin mukaan),
+omat lisäerät (esim. vaatehuoltokorvaus), laskelman laskutoimitukset ja vähennykset (TyEL, TVM, ennakonpidätys). Seuraavaksi palkan laskenta ja vertailu.
 
 ## Kehitys
 

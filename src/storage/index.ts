@@ -1,10 +1,11 @@
 // Tallennuskerroksen julkinen rajapinta. Näkymät ja laskentaydin käyttävät vain näitä funktioita.
 
 import { liveQuery } from 'dexie'
-import { db, type FileKind, type StoredFile, type StoredShift } from './db'
+import { db, type FileKind, type StoredFile, type StoredPayslip, type StoredShift } from './db'
+import type { ParsedPayslip } from '../core/import/payslip'
 import type { Profile } from '../lib/types'
 
-export type { StoredShift, StoredFile, FileKind }
+export type { StoredShift, StoredFile, StoredPayslip, FileKind }
 
 const now = () => new Date().toISOString()
 const newId = () => crypto.randomUUID()
@@ -20,11 +21,12 @@ export const defaultProfile: Profile = {
   trainingBonus: false,
   payRhythm: '2xkk',
   periodAnchor: '2025-12-01',
+  extras: [],
 }
 
 export async function getProfile(): Promise<Profile> {
   const row = await db.settings.get('profile')
-  return { ...defaultProfile, ...row?.value }
+  return { ...defaultProfile, ...row?.value, extras: row?.value?.extras ?? [] }
 }
 
 export async function saveProfile(profile: Profile): Promise<void> {
@@ -128,6 +130,36 @@ export async function openFile(id: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
+// ---------- Palkkalaskelmat ----------
+
+/** Tallentaa luetun laskelman ja sen PDF:n. Sama maksupäivä korvaa aiemman laskelman. */
+export async function savePayslip(parsed: ParsedPayslip, file?: File, periodId?: string): Promise<string> {
+  const id = newId()
+  await db.transaction('rw', db.payslips, db.files, async () => {
+    const old = await db.payslips.where('payDate').equals(parsed.payDate).toArray()
+    for (const o of old) if (o.fileId) await db.files.delete(o.fileId)
+    await db.payslips.bulkDelete(old.map((o) => o.id))
+    const fileId = file ? await addFile(file, 'payslip', periodId) : undefined
+    await db.payslips.add({ id, payDate: parsed.payDate, parsed: $plain(parsed), ...(fileId ? { fileId } : {}), addedAt: now() })
+  })
+  return id
+}
+
+export async function deletePayslip(id: string): Promise<void> {
+  await db.transaction('rw', db.payslips, db.files, async () => {
+    const p = await db.payslips.get(id)
+    if (p?.fileId) await db.files.delete(p.fileId)
+    await db.payslips.delete(id)
+  })
+}
+
+export async function getPayslip(id: string): Promise<StoredPayslip | undefined> {
+  return db.payslips.get(id)
+}
+
+/** Laskelmat uusin ensin */
+export const payslipsQuery = () => liveQuery(async () => (await db.payslips.orderBy('payDate').reverse().toArray()) as StoredPayslip[])
+
 // ---------- Selaimen tallennustila ----------
 
 export interface StorageStatus {
@@ -152,7 +184,7 @@ export async function requestPersistence(): Promise<boolean> {
 // ---------- Varmuuskopio ----------
 
 const BACKUP_FORMAT = 'palkkatarkistin-backup'
-const BACKUP_VERSION = 1
+const BACKUP_VERSION = 2
 
 interface BackupFile extends Omit<StoredFile, 'blob'> {
   data: string // base64
@@ -165,16 +197,19 @@ interface Backup {
   profile: Profile
   shifts: StoredShift[]
   files: BackupFile[]
+  /** v2 alkaen */
+  payslips?: StoredPayslip[]
 }
 
 export async function exportBackup(): Promise<Blob> {
-  const [profile, shifts, files] = await Promise.all([getProfile(), db.shifts.toArray(), db.files.toArray()])
+  const [profile, shifts, files, payslips] = await Promise.all([getProfile(), db.shifts.toArray(), db.files.toArray(), db.payslips.toArray()])
   const backup: Backup = {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: now(),
     profile,
     shifts,
+    payslips,
     files: await Promise.all(
       files.map(async ({ blob, ...meta }) => ({ ...meta, data: await blobToBase64(blob) })),
     ),
@@ -185,6 +220,7 @@ export async function exportBackup(): Promise<Blob> {
 export interface ImportResult {
   shifts: number
   files: number
+  payslips: number
 }
 
 /** Korvaa kaikki nykyiset tiedot varmuuskopion sisällöllä. */
@@ -205,23 +241,25 @@ export async function importBackup(file: File): Promise<ImportResult> {
     ...meta,
     blob: base64ToBlob(data, meta.type),
   }))
-  await db.transaction('rw', db.shifts, db.files, db.settings, async () => {
-    await Promise.all([db.shifts.clear(), db.files.clear(), db.settings.clear()])
+  const payslips = Array.isArray(backup.payslips) ? backup.payslips : []
+  await db.transaction('rw', [db.shifts, db.files, db.settings, db.payslips], async () => {
+    await Promise.all([db.shifts.clear(), db.files.clear(), db.settings.clear(), db.payslips.clear()])
     await db.shifts.bulkAdd(backup.shifts)
+    await db.payslips.bulkAdd(payslips)
     await db.files.bulkAdd(files)
     await db.settings.put({ key: 'profile', value: { ...defaultProfile, ...backup.profile } })
   })
-  return { shifts: backup.shifts.length, files: files.length }
+  return { shifts: backup.shifts.length, files: files.length, payslips: payslips.length }
 }
 
 export async function clearAll(): Promise<void> {
-  await db.transaction('rw', db.shifts, db.files, db.settings, async () => {
-    await Promise.all([db.shifts.clear(), db.files.clear(), db.settings.clear()])
+  await db.transaction('rw', [db.shifts, db.files, db.settings, db.payslips], async () => {
+    await Promise.all([db.shifts.clear(), db.files.clear(), db.settings.clear(), db.payslips.clear()])
   })
 }
 
 export const countsQuery = () =>
-  liveQuery(async () => ({ shifts: await db.shifts.count(), files: await db.files.count() }))
+  liveQuery(async () => ({ shifts: await db.shifts.count(), files: await db.files.count(), payslips: await db.payslips.count() }))
 
 // ---------- Apurit ----------
 

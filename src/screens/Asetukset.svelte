@@ -19,14 +19,14 @@
   } from '../storage'
 
   // Lomake on paikallinen kopio; jokainen muutos tallennetaan heti laitteelle.
-  let p = $state<Profile>({ ...app.profile })
+  let p = $state<Profile>({ ...app.profile, extras: [...(app.profile.extras ?? [])] })
   let loaded = false
 
   $effect(() => {
     // Kun tallennettu profiili latautuu tietokannasta ensimmäisen kerran, päivitä lomake.
     if (app.ready && !loaded) {
       loaded = true
-      p = { ...app.profile }
+      p = { ...app.profile, extras: (app.profile.extras ?? []).map((x) => ({ ...x })) }
     }
   })
 
@@ -70,7 +70,7 @@
     try {
       const r = await importBackup(file)
       loaded = false
-      message = `Tuotu ${r.shifts} vuoroa ja ${r.files} tiedostoa.`
+      message = `Tuotu ${r.shifts} vuoroa, ${r.payslips} laskelmaa ja ${r.files} tiedostoa.`
     } catch (e) {
       message = e instanceof Error ? e.message : 'Tuonti epäonnistui.'
     }
@@ -78,7 +78,7 @@
   }
 
   async function doClear() {
-    if (!confirm('Poistetaanko KAIKKI vuorot, tiedostot ja asetukset tältä laitteelta? Tätä ei voi perua.')) return
+    if (!confirm('Poistetaanko KAIKKI vuorot, laskelmat, tiedostot ja asetukset tältä laitteelta? Tätä ei voi perua.')) return
     await clearAll()
     loaded = false
     message = 'Kaikki tiedot poistettu.'
@@ -173,12 +173,48 @@
     </div>
   </Card>
 
+  <h2 class="section-title">Omat lisäerät</h2>
+  <Card>
+    <div class="form">
+      <p class="subtle">
+        Toistuvat erät, joita TES ei määrää mutta jotka sinulle maksetaan, esim. vaatehuoltokorvaus tai kiinteä
+        lisä. Ne lisätään odotettuun palkkaan ja etsitään laskelmalta nimellä tai palkkalajikoodilla.
+      </p>
+      {#each p.extras as x, i (x.id)}
+        <div class="extra">
+          <label class="field name">
+            <span>Nimi laskelmalla</span>
+            <input type="text" placeholder="esim. Vaatehuoltokorvaus" bind:value={x.name} />
+          </label>
+          <label class="field">
+            <span>€ / maksu</span>
+            <input type="number" inputmode="decimal" step="0.01" min="0" bind:value={x.amount} />
+          </label>
+          <label class="field">
+            <span>Maksetaan</span>
+            <select bind:value={x.frequency}>
+              <option value="joka">Joka palkassa</option>
+              <option value="kk1">Kerran kk (1. maksu)</option>
+              <option value="kk2">Kerran kk (2. maksu)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Koodi (valinn.)</span>
+            <input type="text" inputmode="numeric" placeholder="40100" bind:value={x.code} />
+          </label>
+          <button class="btn remove" aria-label="Poista {x.name || 'erä'}" onclick={() => p.extras.splice(i, 1)}>Poista</button>
+        </div>
+      {/each}
+      <button class="btn" onclick={() => p.extras.push({ id: crypto.randomUUID(), name: '', amount: 0, frequency: 'joka' })}>＋ Lisää erä</button>
+    </div>
+  </Card>
+
   <h2 class="section-title">Tiedot tällä laitteella</h2>
   <Card>
     <div class="stack">
       <div class="facts">
         <div><span class="subtle">Vuoroja</span><strong class="num">{$counts?.shifts ?? 0}</strong></div>
-        <div><span class="subtle">Tiedostoja</span><strong class="num">{$counts?.files ?? 0}</strong></div>
+        <div><span class="subtle">Laskelmia</span><strong class="num">{$counts?.payslips ?? 0}</strong></div>
         <div><span class="subtle">Käytössä</span><strong class="num">{mb(status?.usage)}</strong></div>
       </div>
 
@@ -267,4 +303,14 @@
   .danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, var(--line)); }
   .msg { font-size: 0.88rem; padding: 8px 12px; border-radius: 8px; background: var(--info-soft); color: var(--info); }
   .about { text-align: center; padding: 4px 12px; }
+  .extra {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+  .extra .name { grid-column: 1 / -1; }
+  .extra .remove { align-self: end; color: var(--err); }
 </style>

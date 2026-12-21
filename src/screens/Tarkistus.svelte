@@ -1,115 +1,182 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
-  import PeriodPicker from '../components/PeriodPicker.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
-  import ExampleBanner from '../components/ExampleBanner.svelte'
-  import { checks, payslip, periods } from '../lib/mock'
-  import { date, money, signed } from '../lib/format'
+  import { checkPay } from '../core/check'
+  import type { CheckGroup } from '../core/compare'
+  import { periodOf, todayIso } from '../core/periods'
+  import { date, hm, money, signed } from '../lib/format'
+  import { go } from '../lib/router.svelte'
+  import { app, ui } from '../lib/state.svelte'
+  import { payslipsQuery, shiftsBetween } from '../storage'
 
-  // ESIMERKKI: vertailu tulee laskentaytimestä. Nyt näkymä käyttää keksittyä dataa.
-  let selected = $state(payslip.periodId)
-  const period = $derived(periods.find((p) => p.id === selected) ?? periods[0])
-  const hasData = $derived(period.id === payslip.periodId)
-  const order = { err: 0, warn: 1, pending: 2, ok: 3 }
-  const sorted = [...checks].sort((a, b) => order[a.status] - order[b.status])
-  const counts = {
-    err: checks.filter((c) => c.status === 'err').length,
-    warn: checks.filter((c) => c.status === 'warn').length,
-    ok: checks.filter((c) => c.status === 'ok').length,
-  }
+  const slips = payslipsQuery()
+  const slip = $derived($slips?.find((s) => s.id === ui.payslipId) ?? $slips?.[0])
+  // Ilman laskelmaa: ennuste seuraavalle maksulle
+  const payDate = $derived(slip?.payDate ?? periodOf(todayIso(), app.profile.payRhythm).payDate)
 
-  let open = $state<string | null>(sorted[0]?.id ?? null)
+  // Vuorot koko tarvittavalta ajalta (lisät + ylityöviikot/-jaksot)
+  const plan = $derived(checkPay(payDate, app.profile, []).schedule.needed)
+  const shiftsQ = $derived(shiftsBetween(plan.start, plan.end))
+  const result = $derived(checkPay(payDate, app.profile, $shiftsQ ?? [], slip?.parsed))
+  const cmp = $derived(result.comparison)
+  const sch = $derived(result.schedule)
+
+  const groups: { id: CheckGroup; title: string }[] = [
+    { id: 'tunnit', title: 'Tunnit' },
+    { id: 'erat', title: 'Palkka ja lisät' },
+    { id: 'omat', title: 'Omat lisäerät' },
+    { id: 'tuntemattomat', title: 'Tuntemattomat erät' },
+    { id: 'saatavat', title: 'Mahdolliset saatavat' },
+    { id: 'laskenta', title: 'Laskelman laskutoimitukset' },
+    { id: 'vahennykset', title: 'Vähennykset' },
+  ]
+  const order = { err: 0, warn: 1, ok: 2 }
+  const inGroup = (g: CheckGroup) => (cmp?.checks ?? []).filter((c) => c.group === g).sort((a, b) => order[a.status] - order[b.status])
+
+  let open = $state<string | null>(null)
+  const range = (r: { start: string; end: string }) => `${date(r.start)} – ${date(r.end)}`
 </script>
 
 <div class="stack">
-  <ExampleBanner />
-  <PeriodPicker items={periods} {selected} onselect={(id) => (selected = id)} />
+  {#if $slips?.length}
+    <label class="field picker">
+      <span class="subtle">Laskelma</span>
+      <select value={slip?.id} onchange={(e) => (ui.payslipId = e.currentTarget.value)}>
+        {#each $slips as s (s.id)}
+          <option value={s.id}>Maksu {date(s.payDate)}{s.parsed.workPeriod ? ` · työaika ${range(s.parsed.workPeriod)}` : ''}</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
 
-  {#if hasData}
-    <Card>
+  {#if result.error}
+    <Card tone="warn"><p>{result.error}</p></Card>
+  {/if}
+
+  {#if cmp}
+    <Card tone={cmp.counts.err ? 'err' : cmp.counts.warn ? 'warn' : 'ok'}>
       <div class="summary">
-        <div>
-          <span class="subtle">Odotettu</span>
-          <strong class="num">{money(period.expected)}</strong>
-        </div>
-        <div>
-          <span class="subtle">Maksettu</span>
-          <strong class="num">{money(period.paid ?? 0)}</strong>
-        </div>
+        <div><span class="subtle">Odotettu</span><strong class="num">{money(cmp.expectedGross)}</strong></div>
+        <div><span class="subtle">Maksettu</span><strong class="num">{money(cmp.paidGross)}</strong></div>
         <div>
           <span class="subtle">Ero</span>
-          <strong class={['num', { neg: (period.diff ?? 0) < 0 }]}>{signed(period.diff ?? 0)}</strong>
+          <strong class={['num', { neg: cmp.diff < -0.1, pos: cmp.diff > 0.1 }]}>{signed(cmp.diff)}</strong>
         </div>
       </div>
       <div class="counts">
-        {#if counts.err}<StatusBadge status="err" label="{counts.err} poikkeama" />{/if}
-        {#if counts.warn}<StatusBadge status="warn" label="{counts.warn} tarkistettavaa" />{/if}
-        <StatusBadge status="ok" label="{counts.ok} kunnossa" />
+        {#if cmp.counts.err}<StatusBadge status="err" label="{cmp.counts.err} poikkeama{cmp.counts.err > 1 ? 'a' : ''}" />{/if}
+        {#if cmp.counts.warn}<StatusBadge status="warn" label="{cmp.counts.warn} tarkistettavaa" />{/if}
+        <StatusBadge status="ok" label="{cmp.counts.ok} kunnossa" />
       </div>
+      {#if !$shiftsQ?.length}
+        <p class="hint">Tältä työajalta ei ole tallennettu vuoroja, joten odotettu palkka on 0 €. Tuo vuorotuloste Vuorot-näkymässä.</p>
+      {/if}
     </Card>
-
-    <h2 class="section-title">Erät</h2>
-    <Card pad={false}>
-      <ul class="checks">
-        {#each sorted as c (c.id)}
-                    <li class={c.status}>
-            <button
-              class="head"
-              aria-expanded={open === c.id}
-              onclick={() => (open = open === c.id ? null : c.id)}
-              disabled={!c.explanation}
-            >
-              <span class="icon {c.status}" aria-hidden="true"></span>
-              <span class="label">
-                <strong>{c.label}</strong>
-                <span class="subtle">{c.detail} · <span class="ref">TES {c.ref}</span></span>
-              </span>
-              <span class="amount num">
-                {#if c.status === 'ok'}
-                  {money(c.paid)}
-                {:else}
-                  <span class={{ neg: c.paid - c.expected < 0 }}>{signed(c.paid - c.expected)}</span>
-                {/if}
-              </span>
-            </button>
-            {#if open === c.id && c.explanation}
-              <div class="body">
-                <div class="vs">
-                  <span>Odotettu <strong class="num">{money(c.expected)}</strong></span>
-                  <span>Maksettu <strong class="num">{money(c.paid)}</strong></span>
-                </div>
-                <p>{c.explanation}</p>
-              </div>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    </Card>
-
-    <p class="subtle note">
-      Tarkistus on laskennallinen apuväline, ei oikeudellinen neuvo. Epäselvissä tapauksissa ota yhteys
-      luottamusmieheen.
-    </p>
   {:else}
-    <Card>
-      <div class="empty">
+    <Card tone="brand">
+      <div class="spread">
+        <span class="small">Ennuste · maksu {date(payDate)}</span>
         <StatusBadge status="pending" />
-        <h2>Tarkistus odottaa laskelmaa</h2>
-        <p class="muted">
-          Vuorojen perusteella odotettu brutto on <strong class="num">{money(period.expected)}</strong>
-          (maksu {date(period.payDate)}). Kun tuot laskelman, vertaan sitä erä kerrallaan.
-        </p>
       </div>
+      <p class="forecast num">{money(result.expected.gross)} <span class="small">brutto</span></p>
+      <p class="small">Laskettu tallennetuista vuoroista ({hm(result.expected.hours)} h). Tuo laskelma, niin vertaan sitä erä kerrallaan.</p>
+      <button class="btn block" onclick={() => go('laskelmat')}>Tuo laskelma</button>
     </Card>
   {/if}
+
+  <Card>
+    <h3>Mitä tähän maksuun kuuluu</h3>
+    <dl class="sched">
+      <dt>{app.profile.payType === 'kk' ? 'Kuukausipalkka' : 'Tuntipalkka'}</dt><dd>{range(sch.base)}</dd>
+      <dt>Ilta-, yö-, la- ja su-lisät</dt><dd>{range(sch.supplements)}</dd>
+      <dt>Ylityö</dt>
+      <dd>
+        {#if sch.overtime.rule === 'vko'}
+          viikot (ma–su, yli {sch.overtime.limit} h), joiden sunnuntai on {range(sch.base)}
+        {:else if sch.overtime.periods.length}
+          {#each sch.overtime.periods as p (p.start)}<span class="block">3 vk jakso {range(p)}</span>{/each}
+        {:else}
+          ei päättyvää 3 vk jaksoa
+        {/if}
+      </dd>
+    </dl>
+    {#if result.expected.overtimeWeeks.some((w) => w.overtime) || result.expected.overtimePeriods.some((p) => p.overtime)}
+      <ul class="ot">
+        {#each result.expected.overtimeWeeks.filter((w) => w.overtime) as w (w.week)}
+          <li>Viikko alk. {date(w.week)}: {hm(w.hours)} h → ylityötä {hm(w.overtime)} h</li>
+        {/each}
+        {#each result.expected.overtimePeriods.filter((p) => p.overtime) as p (p.start)}
+          <li>{range(p)}: {hm(p.hours)} h → ylityötä {hm(p.ot50)} h (+50 %){#if p.ot100} ja {hm(p.ot100)} h (+100 %){/if}</li>
+        {/each}
+      </ul>
+    {/if}
+  </Card>
+
+  {#if cmp}
+    {#each groups as g (g.id)}
+      {#if inGroup(g.id).length}
+        <h2 class="section-title">{g.title}</h2>
+        <Card pad={false}>
+          <ul class="checks">
+            {#each inGroup(g.id) as c (c.id)}
+              <li class={c.status}>
+                <button class="head" aria-expanded={open === c.id} onclick={() => (open = open === c.id ? null : c.id)}>
+                  <span class="icon {c.status}" aria-hidden="true"></span>
+                  <span class="label">
+                    <strong>{c.label}</strong>
+                    <span class="subtle">{c.detail}{#if c.ref} · <span class="ref">{c.ref.startsWith('§') ? `TES ${c.ref}` : c.ref}</span>{/if}</span>
+                  </span>
+                  <span class="amount num">
+                    {#if c.status === 'ok' || c.diff === undefined}
+                      {c.paid !== undefined ? money(c.paid) : ''}
+                    {:else}
+                      <span class={{ neg: c.diff < 0 }}>{signed(c.diff)}</span>
+                    {/if}
+                  </span>
+                </button>
+                {#if open === c.id}
+                  <div class="body">
+                    {#if c.expected !== undefined || c.paid !== undefined}
+                      <div class="vs">
+                        {#if c.expected !== undefined}<span>Odotettu <strong class="num">{money(c.expected)}</strong></span>{/if}
+                        {#if c.paid !== undefined}<span>Laskelmalla <strong class="num">{money(c.paid)}</strong></span>{/if}
+                      </div>
+                    {/if}
+                    <p>{c.explanation ?? 'Täsmää.'}</p>
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        </Card>
+      {/if}
+    {/each}
+  {/if}
+
+  <p class="subtle note">
+    Tarkistus on laskennallinen apuväline, ei oikeudellinen neuvo. Epäselvissä tapauksissa ota yhteys luottamusmieheen.
+  </p>
 </div>
 
 <style>
+  .picker select { width: 100%; }
   .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .summary div { display: flex; flex-direction: column; }
   .summary strong { font-size: 1.05rem; }
   .neg { color: var(--err); }
+  .pos { color: var(--ok); }
   .counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .hint { margin-top: 10px; font-size: 0.88rem; }
+  .forecast { font-size: 1.7rem; font-weight: 750; margin: 6px 0 2px; }
+  .small { font-size: 0.82rem; opacity: 0.85; }
+  .forecast + .small { margin-bottom: 10px; }
+
+  h3 { font-size: 1rem; margin-bottom: 8px; }
+  .sched { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 0.88rem; margin: 0; }
+  .sched dt { color: var(--ink-2); }
+  .sched dd { margin: 0; text-align: right; }
+  .block { display: block; }
+  .ot { margin: 10px 0 0; padding-left: 18px; font-size: 0.85rem; color: var(--ink-2); }
 
   .checks { list-style: none; margin: 0; padding: 0; }
   .checks li + li { border-top: 1px solid var(--line); }
@@ -125,7 +192,6 @@
     text-align: left;
     cursor: pointer;
   }
-  .head:disabled { cursor: default; opacity: 1; }
   .label { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .ref { font-weight: 650; color: var(--brand-2); }
   .amount { font-weight: 700; white-space: nowrap; }
@@ -138,5 +204,4 @@
   .body { padding: 0 16px 14px 48px; display: flex; flex-direction: column; gap: 8px; font-size: 0.92rem; }
   .vs { display: flex; gap: 16px; flex-wrap: wrap; color: var(--ink-2); }
   .note { text-align: center; padding: 4px 12px; }
-  .empty { text-align: center; padding: 18px 6px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 </style>

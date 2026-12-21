@@ -75,6 +75,18 @@ export type Region = 'paakaupunkiseutu' | 'muu_suomi'
 export type Level = 'I' | 'II' | 'III' | 'IIIA' | 'IV' | 'IVA' | 'V'
 export type Step = 'perus' | '2v' | '7v'
 
+/** Käyttäjän oma toistuva palkkaerä (esim. vaatehuoltokorvaus, kiinteä lisä) */
+export interface ExtraItem {
+  id: string
+  name: string
+  /** € per maksukerta */
+  amount: number
+  /** joka = jokaisessa palkassa, kk1 = kuun ensimmäisessä maksussa, kk2 = kuun toisessa maksussa */
+  frequency: 'joka' | 'kk1' | 'kk2'
+  /** Valinnainen palkkalajikoodi laskelmalla (esim. 40100); muuten etsitään nimellä */
+  code?: string
+}
+
 export interface Profile {
   payType: PayType
   region: Region
@@ -84,4 +96,6 @@ export interface Profile {
   trainingBonus: boolean
   payRhythm: '2xkk' | '1xkk'
   periodAnchor: string
+  /** Omat lisäerät */
+  extras: ExtraItem[]
 }

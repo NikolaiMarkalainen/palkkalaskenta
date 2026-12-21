@@ -88,3 +88,21 @@ describe('TES-hinnat', () => {
     expect(supplements('2027-07-01')).toEqual({ ilta: 1.17, yo: 2.57, la: 2.28 })
   })
 })
+
+describe('holidaysOfYear', async () => {
+  const { holidaysOfYear } = await import('./holidays')
+  it('2026: 14 sunnuntaipäivää ja 4 erityislauantaita, järjestyksessä', () => {
+    const l = holidaysOfYear(2026)
+    expect(l.filter((x) => x.type === 'su').length).toBe(14)
+    expect(l.filter((x) => x.type === 'erla').map((x) => `${x.date} ${x.name}`)).toEqual([
+      '2026-04-04 Pääsiäislauantai', '2026-04-30 Vapunaatto', '2026-12-05 Itsenäisyyspäivän aatto', '2026-12-31 Uudenvuodenaatto',
+    ])
+    expect([...l].sort((a, b) => a.date.localeCompare(b.date))).toEqual(l)
+    expect(l.find((x) => x.name === 'Juhannuspäivä')?.date).toBe('2026-06-20')
+    expect(l.find((x) => x.name === 'Pitkäperjantai')?.date).toBe('2026-04-03')
+  })
+  it('erityislauantai sunnuntaina merkitään (150 %)', () => {
+    // 5.12.2027 on sunnuntai
+    expect(holidaysOfYear(2027).find((x) => x.name === 'Itsenäisyyspäivän aatto')?.erlaOnSunday).toBe(true)
+  })
+})

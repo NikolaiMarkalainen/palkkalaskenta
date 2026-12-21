@@ -1,0 +1,114 @@
+// Mitkä työjaksot kuuluvat mihinkin palkanmaksuun (TES § 36, liite 5 ja työnantajan aikataulu).
+//
+// Tuntipalkkainen, 2×/kk (TES liite 5; vahvistettu omasta laskelmasta 15.12.2026):
+//   peruspalkka ja lisät samalta puolikuulta (1.–15. → kuun lopussa, 16.–loppu → seuraavan kuun 15.)
+//   ylityö viikoittain (ma–su, > 40 h): viikko maksetaan puolikuun mukana, jolla sen sunnuntai on.
+//
+// Kuukausipalkkainen, 1×/kk (työnantajan aikataulu 2026, kuukausipalkkaiset):
+//   kuukausipalkka kuluvalta kuulta; lisät ed. kuun 16. – kuluvan kuun 15.;
+//   ylityö kolmiviikkoisjaksoittain (ankkuri ma, 21 pv, > 120 h: 18 h +50 %, loput +100 %).
+//   Jakso maksetaan sinä kuuna, jonka 15. päivään mennessä se on päättynyt
+//   (päättyy ed. kuun 16. – kuluvan kuun 15.).
+//
+// TES § 36: ylityö lasketaan 10 pv:n kuluessa jakson päättymisestä ja maksetaan seuraavana
+// palkanmaksupäivänä. tesDueDate kertoo, milloin maksu viimeistään kuuluisi; myöhempi maksu raportoidaan.
+
+import type { Profile } from '../lib/types'
+import { addDays } from './expected'
+import { periodOf } from './periods'
+
+export interface Range {
+  start: string
+  end: string
+}
+
+export type OvertimeRule = { rule: 'vko'; limit: number } | { rule: '3vk'; limit: number; periods: Range[] }
+
+export interface PaySchedule {
+  payDate: string
+  /** Työaika, jolta tunti- tai kuukausipalkka maksetaan */
+  base: Range
+  /** Työaika, jolta ilta-, yö-, la-, su- ym. lisät maksetaan */
+  supplements: Range
+  overtime: OvertimeRule
+  /** Työaika, jolta vuorot tarvitaan (lisät + ylityön koko viikot/jaksot) */
+  needed: Range
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const ym = (date: string) => date.slice(0, 7)
+const lastDayOf = (y: number, m: number) => new Date(y, m, 0).getDate()
+const monthRange = (y: number, m: number): Range => ({ start: `${y}-${pad(m)}-01`, end: `${y}-${pad(m)}-${pad(lastDayOf(y, m))}` })
+
+const daysBetween = (a: string, b: string) => {
+  const [y1, m1, d1] = a.split('-').map(Number)
+  const [y2, m2, d2] = b.split('-').map(Number)
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000)
+}
+
+/** Kolmiviikkoisjakso, johon päivä kuuluu (ankkuri = jakson alku, maanantai) */
+export function threeWeekPeriodOf(date: string, anchor: string): Range {
+  const n = Math.floor(daysBetween(anchor, date) / 21)
+  const start = addDays(anchor, n * 21)
+  return { start, end: addDays(start, 20) }
+}
+
+/** Kolmiviikkoisjaksot, jotka päättyvät välillä [from, to] */
+export function threeWeekPeriodsEnding(from: string, to: string, anchor: string): Range[] {
+  const out: Range[] = []
+  let p = threeWeekPeriodOf(addDays(from, -20), anchor)
+  while (p.end <= to) {
+    if (p.end >= from) out.push(p)
+    p = { start: addDays(p.start, 21), end: addDays(p.end, 21) }
+  }
+  return out
+}
+
+/** Palkkaerien jaksot maksupäivälle */
+export function payScheduleFor(payDate: string, profile: Pick<Profile, 'payType' | 'payRhythm' | 'periodAnchor'>): PaySchedule {
+  const [y, m, d] = payDate.split('-').map(Number)
+
+  if (profile.payRhythm === '2xkk') {
+    // Maksu kuun puolivälissä → ed. kuun 16.–loppu; kuun lopussa → saman kuun 1.–15.
+    const workDate = d <= 20 ? addDays(`${ym(payDate)}-01`, -1) : `${ym(payDate)}-01`
+    const p = periodOf(workDate, '2xkk')
+    const range = { start: p.start, end: p.end }
+    if (profile.payType === 'kk') {
+      // Kuukausipalkkainen 2×/kk: kuukausipalkka puolikkaina, ylityö 3 vk jaksoista, jotka päättyvät puolikuulla
+      const periods = threeWeekPeriodsEnding(range.start, range.end, profile.periodAnchor)
+      return { payDate, base: range, supplements: range, overtime: { rule: '3vk', limit: 120, periods }, needed: union(range, periods) }
+    }
+    // Viikkoylityö: viikot, joiden sunnuntai osuu jaksoon → tarvitaan jakson alkua edeltävä maanantai
+    const needed = { start: addDays(range.start, -6), end: range.end }
+    return { payDate, base: range, supplements: range, overtime: { rule: 'vko', limit: 40 }, needed }
+  }
+
+  // 1×/kk
+  const prevEnd = addDays(`${ym(payDate)}-01`, -1)
+  const supplements = { start: `${prevEnd.slice(0, 8)}16`, end: `${ym(payDate)}-15` }
+  const base = profile.payType === 'kk' ? monthRange(y, m) : supplements
+  const periods = threeWeekPeriodsEnding(supplements.start, supplements.end, profile.periodAnchor)
+  return { payDate, base, supplements, overtime: { rule: '3vk', limit: 120, periods }, needed: union(supplements, periods) }
+}
+
+function union(r: Range, extra: Range[]): Range {
+  return extra.reduce((a, p) => ({ start: p.start < a.start ? p.start : a.start, end: p.end > a.end ? p.end : a.end }), r)
+}
+
+/** Maksupäivät (rytmin mukaan) annettujen päivien välillä */
+export function payDatesBetween(from: string, to: string, rhythm: Profile['payRhythm']): string[] {
+  const out = new Set<string>()
+  let d = addDays(from, -45)
+  while (d <= addDays(to, 45)) {
+    const p = periodOf(d, rhythm).payDate
+    if (p >= from && p <= to) out.add(p)
+    d = addDays(d, 5)
+  }
+  return [...out].sort()
+}
+
+/** TES § 36: ylityöjakson viimeinen sallittu maksupäivä = ensimmäinen maksupäivä 10 pv:n laskenta-ajan jälkeen */
+export function tesDueDate(periodEnd: string, rhythm: Profile['payRhythm']): string {
+  const ready = addDays(periodEnd, 10)
+  return payDatesBetween(ready, addDays(ready, 62), rhythm)[0]
+}

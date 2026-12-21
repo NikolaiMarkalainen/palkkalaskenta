@@ -89,3 +89,20 @@ export function dayInfo(date: string): DayInfo {
   if (weekday === 6) return { type: 'la', erlaOnSunday: false }
   return { type: 'arki', erlaOnSunday: false }
 }
+
+export interface HolidayItem {
+  date: string
+  name: string
+  type: 'su' | 'erla'
+  /** Erityislauantai sunnuntaina → 150 % */
+  erlaOnSunday: boolean
+}
+
+/** Vuoden pyhät ja erityislauantait TES:n luokittelulla, päivämääräjärjestyksessä */
+export function holidaysOfYear(year: number): HolidayItem[] {
+  const h = holidays(year)
+  return [
+    ...[...h.su].map(([date, name]) => ({ date, name, type: 'su' as const, erlaOnSunday: false })),
+    ...[...h.erla].map(([date, name]) => ({ date, name, type: 'erla' as const, erlaOnSunday: dayInfo(date).erlaOnSunday })),
+  ].sort((a, b) => a.date.localeCompare(b.date))
+}

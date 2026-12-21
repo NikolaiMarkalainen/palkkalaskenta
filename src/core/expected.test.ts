@@ -1,0 +1,223 @@
+// Odotetun palkan laskenta: TES-säännöt yksi kerrallaan, keksityillä vuoroilla.
+import { describe, expect, it } from 'vitest'
+import type { Profile } from '../lib/types'
+import { profile } from './testProfile'
+import { addDays, baseHourly, expectedPay, extraApplies, mondayOf, section10, weeklyOvertime, type ExpectedLine } from './expected'
+
+
+const MARCH_A = { start: '2027-03-01', end: '2027-03-15' }
+const sh = (date: string, start: string, end: string) => ({ date, start, end })
+const byKind = (lines: ExpectedLine[]) => Object.fromEntries(lines.map((l) => [l.kind, [l.qty, l.rate, l.factor, l.total]]))
+
+describe('apufunktiot', () => {
+  it('addDays yli kuun ja vuoden', () => {
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
+    expect(addDays('2027-03-01', -1)).toBe('2027-02-28')
+    expect(addDays('2028-03-01', -1)).toBe('2028-02-29')
+  })
+  it('mondayOf', () => {
+    expect(mondayOf('2027-03-07')).toBe('2027-03-01') // su
+    expect(mondayOf('2027-03-01')).toBe('2027-03-01') // ma
+    expect(mondayOf('2027-01-01')).toBe('2026-12-28') // pe, vuoden vaihde
+  })
+  it('baseHourly: tunti, kk/162, henkilökohtainen osa, korotuspäivä', () => {
+    expect(baseHourly(profile(), '2026-09-01')).toBe(14.84)
+    expect(baseHourly(profile(), '2026-08-31')).toBe(14.48)
+    expect(baseHourly(profile({ payType: 'kk' }), '2026-09-01')).toBe(14.84) // 2404/162
+    expect(baseHourly(profile({ personalPart: 0.5 }), '2026-09-01')).toBe(15.34)
+    expect(baseHourly(profile({ region: 'muu_suomi', level: 'II', step: 'perus' }), '2027-01-10')).toBe(12.33)
+  })
+  it('extraApplies', () => {
+    expect(extraApplies('joka', '2027-03-31')).toBe(true)
+    expect(extraApplies('kk1', '2027-03-15')).toBe(true)
+    expect(extraApplies('kk1', '2027-03-31')).toBe(false)
+    expect(extraApplies('kk2', '2027-03-31')).toBe(true)
+    expect(extraApplies('kk2', '2027-03-12')).toBe(false)
+    expect(extraApplies('kk2', undefined)).toBe(true)
+  })
+})
+
+describe('perustuntipalkka ja työaikalisät', () => {
+  it('arkipäivä 08–16: vain tuntipalkka', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '08:00', '16:00')], profile: profile() })
+    expect(byKind(e.lines)).toEqual({ tuntipalkka: [8, 14.84, 1, 118.72] })
+    expect(e.hours).toBe(8)
+    expect(e.gross).toBe(118.72)
+  })
+
+  it('iltavuoro 14–22: iltalisä 4 h × 1,14', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '14:00', '22:00')], profile: profile() })
+    expect(byKind(e.lines).ilta).toEqual([4, 1.14, 1, 4.56])
+  })
+
+  it('pe–la yövuoro 22–06: yölisä 8 h, lauantailisä 6 h', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-05', '22:00', '06:00')], profile: profile() })
+    const k = byKind(e.lines)
+    expect(k.yo).toEqual([8, 2.51, 1, 20.08])
+    expect(k.la).toEqual([6, 2.23, 1, 13.38])
+    expect(k.ilta).toBeUndefined()
+  })
+
+  it('sunnuntai 14–24: +100 % ja kaksinkertaiset ilta-/yölisät', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-07', '14:00', '00:00')], profile: profile() })
+    const k = byKind(e.lines)
+    expect(k.su).toEqual([10, 14.84, 1, 148.4])
+    expect(k.suIlta).toEqual([4, 1.14, 2, 9.12])
+    expect(k.suYo).toEqual([2, 2.51, 2, 10.04])
+    expect(k.ilta).toBeUndefined()
+    expect(k.yo).toBeUndefined()
+  })
+
+  it('la–su vuoro jakautuu keskiyöllä: la-lisä lauantailta, su-korotus sunnuntailta', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-06', '18:00', '02:00')], profile: profile() })
+    const k = byKind(e.lines)
+    expect(k.la[0]).toBe(6)
+    expect(k.ilta[0]).toBe(4)
+    expect(k.yo[0]).toBe(2)
+    expect(k.su[0]).toBe(2)
+    expect(k.suYo[0]).toBe(2)
+  })
+
+  it('erityislauantai (uudenvuodenaatto) 14–22: +50 % ja ilta ×1,5 (oletus)', () => {
+    const e = expectedPay({ period: { start: '2026-12-16', end: '2026-12-31' }, shifts: [sh('2026-12-31', '14:00', '22:00')], profile: profile() })
+    const k = byKind(e.lines)
+    expect(k.erla).toEqual([8, 14.84, 0.5, 59.36])
+    expect(k.erlaIlta).toEqual([4, 1.14, 1.5, 6.84])
+    expect(e.lines.find((l) => l.kind === 'erlaIlta')?.certainty).toBe('oletus')
+  })
+
+  it('jouluaatto on TES:ssä sunnuntaipäivä (+100 %), ei erityislauantai', () => {
+    const e = expectedPay({ period: { start: '2026-12-16', end: '2026-12-31' }, shifts: [sh('2026-12-24', '14:00', '22:00')], profile: profile() })
+    expect(byKind(e.lines).su[0]).toBe(8)
+    expect(byKind(e.lines).erla).toBeUndefined()
+  })
+
+  it('arkipyhä (joulupäivä pe) on sunnuntaipäivä', () => {
+    const e = expectedPay({ period: { start: '2026-12-16', end: '2026-12-31' }, shifts: [sh('2026-12-25', '08:00', '16:00')], profile: profile() })
+    expect(byKind(e.lines).su).toEqual([8, 14.84, 1, 118.72])
+  })
+
+  it('korotuspäivän 1.9.2026 yli: kaksi hintaa', () => {
+    const e = expectedPay({
+      period: { start: '2026-08-16', end: '2026-09-15' },
+      shifts: [sh('2026-08-31', '08:00', '16:00'), sh('2026-09-01', '18:00', '22:00')],
+      profile: profile(),
+    })
+    const tp = e.lines.filter((l) => l.kind === 'tuntipalkka')
+    expect(tp.map((l) => [l.rate, l.qty])).toEqual([[14.48, 8], [14.84, 4]])
+    expect(e.lines.find((l) => l.kind === 'ilta')?.rate).toBe(1.14)
+  })
+
+  it('kuukausipalkkainen 2×/kk: puolikas kuukausipalkka, ei tuntipalkkaa, korotukset kk/162', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-07', '08:00', '16:00')], profile: profile({ payType: 'kk' }) })
+    expect(byKind(e.lines)).toEqual({ kuukausipalkka: [1, 1202, 1, 1202], su: [8, 14.84, 1, 118.72] })
+  })
+
+  it('koulutuslisä 0,25 €/h kaikilta tunneilta', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '08:00', '16:00'), sh('2027-03-03', '08:00', '12:00')], profile: profile({ trainingBonus: true }) })
+    expect(byKind(e.lines).koulutus).toEqual([12, 0.25, 1, 3])
+  })
+
+  it('jakson ulkopuoliset vuorot eivät kuulu palkkaan', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-02-28', '08:00', '16:00'), sh('2027-03-16', '08:00', '16:00')], profile: profile() })
+    expect(e.lines).toEqual([])
+    expect(e.gross).toBe(0)
+  })
+
+  it('minuuttitarkkuus: 13:40 h', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '06:00', '19:40')], profile: profile() })
+    expect(e.hours).toBeCloseTo(13.6667, 4)
+    expect(byKind(e.lines).tuntipalkka[3]).toBe(202.81)
+  })
+
+  it('TES-taulukon ulkopuolinen päivä → virhe', () =>
+    expect(() => expectedPay({ period: { start: '2024-01-01', end: '2024-01-15' }, shifts: [sh('2024-01-02', '08:00', '16:00')], profile: profile() })).toThrow(/TES/))
+})
+
+describe('viikkoylityö (ma–su yli 40 h)', () => {
+  const week = ['2027-03-01', '2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05'].map((d) => sh(d, '08:00', '17:00')) // 45 h
+
+  it('45 h viikko → 5 h perusosa + 50 %', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: week, profile: profile() })
+    const k = byKind(e.lines)
+    expect(k.tuntipalkka).toEqual([40, 14.84, 1, 593.6])
+    expect(k.ylityoPerus).toEqual([5, 14.84, 1, 74.2])
+    expect(k.ylityo50).toEqual([5, 14.84, 0.5, 37.1])
+    expect(e.hours).toBe(45)
+    expect(e.overtimeWeeks).toEqual([{ week: '2027-03-01', hours: 45, overtime: 5 }])
+  })
+
+  it('tasan 40 h → ei ylityötä', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: week.map((s) => ({ ...s, end: '16:00' })), profile: profile() })
+    expect(e.lines.map((l) => l.kind)).toEqual(['tuntipalkka'])
+  })
+
+  it('viikko kuuluu jaksoon, jolla sen sunnuntai on', () => {
+    // viikko 15.–21.3.: sunnuntai seuraavalla jaksolla
+    const w = ['2027-03-15', '2027-03-16', '2027-03-17', '2027-03-18', '2027-03-19'].map((d) => sh(d, '08:00', '17:00'))
+    expect(weeklyOvertime(w, MARCH_A)).toEqual([])
+    expect(weeklyOvertime(w, { start: '2027-03-16', end: '2027-03-31' })).toEqual([{ week: '2027-03-15', hours: 45, overtime: 5 }])
+  })
+
+  it('jaksoa edeltävät päivät lasketaan viikkoon', () => {
+    // jakso alkaa ke 1.12.2027? käytetään 16.3. (ti); viikko alkaa ma 15.3.
+    const w = [sh('2027-03-15', '08:00', '20:00'), sh('2027-03-16', '08:00', '20:00'), sh('2027-03-17', '08:00', '20:00'), sh('2027-03-18', '08:00', '16:00')] // 44 h
+    const e = expectedPay({ period: { start: '2027-03-16', end: '2027-03-31' }, shifts: w, profile: profile() })
+    expect(e.hours).toBe(32) // vain jakson vuorot palkkaan
+    expect(byKind(e.lines).ylityo50[0]).toBe(4)
+  })
+})
+
+describe('§ 10: vuoro alkaa tai päättyy klo 24–06', () => {
+  it('tunnistaa alun ja lopun', () => {
+    expect(
+      section10([
+        sh('2026-12-16', '04:30', '14:30'),
+        sh('2026-12-18', '14:30', '00:20'),
+        sh('2026-12-31', '16:00', '00:00'),
+        sh('2027-01-02', '06:00', '14:00'),
+        sh('2027-01-03', '00:00', '08:00'),
+        sh('2027-01-04', '22:00', '06:00'),
+      ]).map((x) => [x.date, x.edge, x.hours]),
+    ).toEqual([
+      ['2026-12-16', 'alku', 1.5],
+      ['2026-12-18', 'loppu', 0.3333],
+    ])
+  })
+  it('korvaus ½ KTA, jos KTA tiedossa', () => {
+    const shifts = [sh('2026-12-16', '04:30', '14:30'), sh('2026-12-18', '14:30', '00:20')]
+    const period = { start: '2026-12-16', end: '2026-12-31' }
+    expect(expectedPay({ period, shifts, profile: profile(), kta: 17.65 }).section10Amount).toBe(16.18)
+    expect(expectedPay({ period, shifts, profile: profile() }).section10Amount).toBeUndefined()
+  })
+  it('§ 10 ei kuulu bruttoon', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '04:30', '12:30')], profile: profile(), kta: 20 })
+    expect(e.section10Amount).toBe(15)
+    expect(e.gross).toBe(122.48) // 8 h × 14,84 + 1,5 h yölisä
+    expect(e.gross).toBe(Math.round(e.lines.reduce((a, l) => a + l.total, 0) * 100) / 100)
+  })
+})
+
+describe('omat lisäerät', () => {
+  const extras: Profile['extras'] = [
+    { id: 'a', name: 'Vaatehuoltokorvaus', amount: 25, frequency: 'joka' },
+    { id: 'b', name: 'Kiinteä lisä', amount: 50, frequency: 'kk1', code: '40200' },
+    { id: 'c', name: 'Puhelinetu', amount: 20, frequency: 'kk2' },
+    { id: 'd', name: 'Tyhjä', amount: 0, frequency: 'joka' },
+  ]
+  it('maksupäivän mukaan; nolla ohitetaan', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [], profile: profile({ extras }), payDate: '2027-03-31' })
+    expect(e.lines.map((l) => [l.label, l.total, l.extra?.code])).toEqual([
+      ['Vaatehuoltokorvaus', 25, undefined],
+      ['Puhelinetu', 20, undefined],
+    ])
+    expect(e.gross).toBe(45)
+    const f = expectedPay({ period: MARCH_A, shifts: [], profile: profile({ extras }), payDate: '2027-03-15' })
+    expect(f.lines.map((l) => l.label)).toEqual(['Vaatehuoltokorvaus', 'Kiinteä lisä'])
+  })
+  it('vanha profiili ilman extras-kenttää toimii', () => {
+    const p = profile()
+    delete (p as Partial<Profile>).extras
+    expect(() => expectedPay({ period: MARCH_A, shifts: [], profile: p })).not.toThrow()
+  })
+})

@@ -5,7 +5,7 @@
   import ImportSheet from '../components/ImportSheet.svelte'
   import ShiftSheet from '../components/ShiftSheet.svelte'
   import StoredFiles from '../components/StoredFiles.svelte'
-  import { dayInfo } from '../core/holidays'
+  import { dayInfo, holidaysOfYear } from '../core/holidays'
   import { periodOf, todayIso } from '../core/periods'
   import { splitShift } from '../core/shiftHours'
   import { date, day, hm } from '../lib/format'
@@ -58,6 +58,13 @@
     { key: 'erlaIlta', label: 'ErLa ilta', color: 'var(--c-erla)' },
     { key: 'erlaYo', label: 'ErLa yö', color: 'var(--c-erla)' },
   ]
+
+  // TES 1.4.2025–31.3.2028: pyhät koko sopimuskaudelta
+  const TES_YEARS = [2025, 2026, 2027, 2028]
+  let pickedYear = $state<number | undefined>()
+  const year = $derived(pickedYear ?? Math.min(2028, Math.max(2025, Number(month.slice(0, 4)))))
+  const holidayList = $derived(holidaysOfYear(year).filter((h) => h.date >= '2025-04-01' && h.date <= '2028-03-31'))
+  let showHolidays = $state(false)
 
   const monthName = $derived.by(() => {
     const [y, m] = month.split('-').map(Number)
@@ -207,6 +214,34 @@
     </div>
   </Card>
 
+  {#if view === 'kalenteri'}
+    <Card>
+      <button class="holtoggle" aria-expanded={showHolidays} onclick={() => (showHolidays = !showHolidays)}>
+        <span><strong>Pyhät ja erityislauantait {year}</strong><span class="subtle"> · {holidayList.length} päivää</span></span>
+        <span aria-hidden="true">{showHolidays ? '▴' : '▾'}</span>
+      </button>
+      {#if showHolidays}
+        <div class="years" role="tablist" aria-label="Vuosi">
+          {#each TES_YEARS as y (y)}
+            <button role="tab" aria-selected={y === year} class={{ on: y === year }} onclick={() => (pickedYear = y)}>{y}</button>
+          {/each}
+        </div>
+        <ul class="hols">
+          {#each holidayList as h (h.date)}
+            <li class={{ past: h.date < today }}>
+              <button onclick={() => selectDay(h.date)}>
+                <span class="num">{day(h.date)}{h.date.slice(0, 4) !== today.slice(0, 4) ? h.date.slice(0, 4) : ''}</span>
+                <span>{h.name}</span>
+                <span class={['pct', h.type]}>{h.erlaOnSunday ? '+150 %' : h.type === 'erla' ? '+50 %' : '+100 %'}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+        <p class="subtle holnote">{year === 2025 ? 'TES alkoi 1.4.2025. ' : year === 2028 ? 'TES päättyy 31.3.2028. ' : ''}TES § 30: sunnuntai- ja pyhäpäivinä +100 %, erityislauantaina +50 %. Laskettu sovelluksessa, ei haeta verkosta.</p>
+      {/if}
+    </Card>
+  {/if}
+
   {#if view === 'lista'}
     <h2 class="section-title">Jakson vuorot</h2>
     {#if rows.length}
@@ -274,6 +309,17 @@
   .legend i.range { background: var(--brand-soft); border: 1px solid var(--brand); }
 
   .dayhead { margin-bottom: 8px; }
+  .holtoggle { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: inherit; }
+  .years { display: flex; gap: 6px; margin-top: 10px; }
+  .years button { flex: 1; min-height: 34px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-weight: 650; cursor: pointer; }
+  .years button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .hols { list-style: none; margin: 10px 0 0; padding: 0; }
+  .hols li + li { border-top: 1px solid var(--line); }
+  .hols button { display: grid; grid-template-columns: 104px 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 8px 0; border: 0; background: none; text-align: left; cursor: pointer; font-size: 0.9rem; }
+  .hols li.past { opacity: 0.55; }
+  .pct { font-size: 0.75rem; font-weight: 700; color: var(--c-su); }
+  .pct.erla { color: var(--c-erla); }
+  .holnote { margin-top: 8px; }
   .holname { font-size: 0.82rem; font-weight: 650; color: var(--c-su); }
   .holname.erla { color: var(--c-erla); }
   .none { padding: 4px 0; }

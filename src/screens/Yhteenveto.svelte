@@ -1,21 +1,41 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
-  import { checks, periods } from '../lib/mock'
-  import { date, money, signed } from '../lib/format'
+  import { checkPay } from '../core/check'
+  import { periodOf, todayIso } from '../core/periods'
+  import { date, hm, money, signed } from '../lib/format'
   import { go } from '../lib/router.svelte'
-  import ExampleBanner from '../components/ExampleBanner.svelte'
-  import { countsQuery } from '../storage'
+  import { app, ui } from '../lib/state.svelte'
+  import { countsQuery, payslipsQuery, shiftsBetween } from '../storage'
 
   const counts = countsQuery()
+  const slips = payslipsQuery()
+  const allShifts = shiftsBetween('0000-01-01', '9999-12-31')
 
-  const latest = periods.find((p) => p.status !== 'pending')!
-  const upcoming = periods.find((p) => p.status === 'pending')
-  const issues = checks.filter((c) => c.status === 'err' || c.status === 'warn')
+  const results = $derived(($slips ?? []).map((s) => ({ slip: s, r: checkPay(s.payDate, app.profile, $allShifts ?? [], s.parsed) })))
+  const latest = $derived(results[0])
+  const cLatest = $derived(latest?.r.comparison)
+  const issues = $derived(latest?.r.comparison?.checks.filter((c) => c.status !== 'ok') ?? [])
 
-  function open(_id: string) {
+  // Seuraava maksu, jolle ei vielä ole laskelmaa
+  const nextPay = $derived.by(() => {
+    const have = new Set(($slips ?? []).map((s) => s.payDate))
+    let p = periodOf(todayIso(), app.profile.payRhythm)
+    for (let i = 0; i < 3 && have.has(p.payDate); i++) p = periodOf(addDays(p.end, 1), app.profile.payRhythm)
+    return p
+  })
+  const forecast = $derived(checkPay(nextPay.payDate, app.profile, $allShifts ?? []))
+
+  function addDays(d: string, n: number) {
+    const [y, m, dd] = d.split('-').map(Number)
+    const t = new Date(y, m - 1, dd + n)
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+  }
+  function open(id: string) {
+    ui.payslipId = id
     go('tarkistus')
   }
+  const tone = (s: 'ok' | 'warn' | 'err') => s
 </script>
 
 <div class="stack">
@@ -23,76 +43,83 @@
     <div class="spread">
       <div>
         <span class="subtle">Tallennettu tälle laitteelle</span>
-        <p class="mine num">{$counts?.shifts ?? 0} vuoroa · {$counts?.files ?? 0} tiedostoa</p>
+        <p class="mine num">{$counts?.shifts ?? 0} {$counts?.shifts === 1 ? 'vuoro' : 'vuoroa'} · {$counts?.payslips ?? 0} {$counts?.payslips === 1 ? 'laskelma' : 'laskelmaa'}</p>
       </div>
       <button class="btn" onclick={() => go('vuorot')}>Vuorot →</button>
     </div>
   </Card>
 
-  <ExampleBanner />
-
-  <Card tone={latest.status === 'ok' ? 'ok' : latest.status === 'err' ? 'err' : 'warn'}>
-    <div class="spread">
-      <span class="subtle">Viimeisin tarkistus · maksu {date(latest.payDate)}</span>
-      <StatusBadge status={latest.status} />
-    </div>
-    <p class={['hero num', { neg: (latest.diff ?? 0) < 0 }]}>{signed(latest.diff ?? 0)}</p>
-    <p class="muted">
-      {#if (latest.diff ?? 0) < 0}
-        Laskelmasta näyttää puuttuvan rahaa. Löytyi {issues.length} kohtaa tarkistettavaksi.
-      {:else}
-        Laskelma vastaa TES:n mukaista palkkaa.
-      {/if}
-    </p>
-    <div class="compare">
-      <div>
-        <span class="subtle">Odotettu</span>
-        <strong class="num">{money(latest.expected)}</strong>
-      </div>
-      <div>
-        <span class="subtle">Maksettu</span>
-        <strong class="num">{money(latest.paid ?? 0)}</strong>
-      </div>
-    </div>
-    <button class="btn primary block" onclick={() => open(latest.id)}>Näytä erittely</button>
-  </Card>
-
-  {#if upcoming}
-    <Card tone="brand">
+  {#if latest?.r.comparison && cLatest}
+    <Card tone={tone(cLatest.counts.err ? 'err' : cLatest.counts.warn ? 'warn' : 'ok')}>
       <div class="spread">
-        <span class="small">Seuraava maksu · {date(upcoming.payDate)}</span>
-        <span class="small">ennuste</span>
+        <span class="subtle">Viimeisin laskelma · maksu {date(latest.slip.payDate)}</span>
+        <StatusBadge status={cLatest.counts.err ? 'err' : cLatest.counts.warn ? 'warn' : 'ok'} />
       </div>
-      <p class="forecast num">{money(upcoming.expected)} <span class="small">brutto</span></p>
-      <p class="small">Laskettu syötetyistä vuoroista. Tarkistetaan, kun laskelma tulee.</p>
+      <p class={['hero num', { neg: cLatest.diff < -0.1 }]}>{signed(cLatest.diff)}</p>
+      <p class="muted">
+        {#if !latest.r.expected.hours && cLatest.paidGross > 0}
+          Tämän laskelman työajalta ({date(latest.r.schedule.base.start)} – {date(latest.r.schedule.base.end)}) ei ole tallennettu vuoroja, joten vertailu ei ole vielä mahdollinen. Tuo sen jakson vuorotuloste.
+        {:else if cLatest.counts.err}
+          Laskelmasta näyttää puuttuvan rahaa tai tunteja. {issues.length} kohtaa tarkistettavaksi.
+        {:else if cLatest.counts.warn}
+          Palkkaerät täsmäävät tai erot ovat pieniä. {issues.length} kohtaa kannattaa tarkistaa.
+        {:else}
+          Laskelma vastaa TES:n mukaista palkkaa.
+        {/if}
+      </p>
+      <div class="compare">
+        <div><span class="subtle">Odotettu</span><strong class="num">{money(cLatest.expectedGross)}</strong></div>
+        <div><span class="subtle">Maksettu</span><strong class="num">{money(cLatest.paidGross)}</strong></div>
+      </div>
+      <button class="btn primary block" onclick={() => open(latest.slip.id)}>Näytä erittely</button>
+    </Card>
+  {:else}
+    <Card>
+      <h2>Aloita</h2>
+      <ol class="steps">
+        <li>Tarkista palkkaperusteet <button class="link" onclick={() => go('asetukset')}>Asetuksista</button>.</li>
+        <li>Tuo vuorotuloste tai lisää vuorot <button class="link" onclick={() => go('vuorot')}>Vuorot</button>-näkymässä.</li>
+        <li>Tuo palkkalaskelma <button class="link" onclick={() => go('laskelmat')}>Laskelmat</button>-näkymässä.</li>
+      </ol>
     </Card>
   {/if}
 
-  <h2 class="section-title">Palkanmaksut</h2>
-  <Card pad={false}>
-    <ul class="list">
-      {#each periods as p (p.id)}
-        <li>
-          <button onclick={() => open(p.id)}>
-            <div>
-              <strong>{date(p.start)} – {date(p.end)}</strong>
-              <span class="subtle">Maksu {date(p.payDate)}</span>
-            </div>
-            <div class="right">
-              <StatusBadge status={p.status} label={p.status === 'pending' ? 'Ennuste' : undefined} />
-              <span class="subtle num">
-                {#if p.diff !== undefined}{signed(p.diff)}{:else}{money(p.expected)}{/if}
-              </span>
-            </div>
-          </button>
-        </li>
-      {/each}
-    </ul>
+  <Card tone="brand">
+    <div class="spread">
+      <span class="small">Seuraava maksu · {date(nextPay.payDate)}</span>
+      <span class="small">ennuste</span>
+    </div>
+    <p class="forecast num">{money(forecast.expected.gross)} <span class="small">brutto</span></p>
+    <p class="small">
+      Työaika {date(forecast.schedule.base.start)} – {date(forecast.schedule.base.end)}, {hm(forecast.expected.hours)} h tallennetuista vuoroista.
+    </p>
   </Card>
 
-  <p class="privacy subtle">
-    🔒 Kaikki tiedot tallentuvat vain tälle laitteelle. Mitään ei lähetetä palvelimelle.
-  </p>
+  {#if results.length}
+    <h2 class="section-title">Palkanmaksut</h2>
+    <Card pad={false}>
+      <ul class="list">
+        {#each results as { slip, r } (slip.id)}
+          <li>
+            <button onclick={() => open(slip.id)}>
+              <div>
+                <strong>Maksu {date(slip.payDate)}</strong>
+                <span class="subtle">Työaika {date(r.schedule.base.start)} – {date(r.schedule.base.end)}</span>
+              </div>
+              <div class="right">
+                {#if r.comparison}
+                  <StatusBadge status={r.comparison.counts.err ? 'err' : r.comparison.counts.warn ? 'warn' : 'ok'} />
+                  <span class="subtle num">{signed(r.comparison.diff)}</span>
+                {/if}
+              </div>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </Card>
+  {/if}
+
+  <p class="privacy subtle">🔒 Kaikki tiedot tallentuvat vain tälle laitteelle. Mitään ei lähetetä palvelimelle.</p>
 </div>
 
 <style>
@@ -111,6 +138,8 @@
   .compare div { display: flex; flex-direction: column; }
   .forecast { font-size: 1.7rem; font-weight: 750; margin: 6px 0 2px; }
   .small { font-size: 0.82rem; opacity: 0.85; }
+  .steps { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+  .link { border: 0; background: none; padding: 0; font: inherit; font-weight: 650; color: var(--brand); cursor: pointer; }
 
   .list { list-style: none; margin: 0; padding: 0; }
   .list li + li { border-top: 1px solid var(--line); }
