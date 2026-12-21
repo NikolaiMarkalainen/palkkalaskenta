@@ -1,0 +1,87 @@
+// Sovelluksen tietomalli. Laskentaydin (core) tuottaa myöhemmin nämä rakenteet. Nyt näkymät käyttävät esimerkkidataa.
+
+export type HourCategory =
+  | 'normaali'
+  | 'ilta'
+  | 'yo'
+  | 'la'
+  | 'su'
+  | 'suIlta'
+  | 'suYo'
+  | 'erla'
+  | 'erlaIlta'
+  | 'erlaYo'
+
+export type Hours = Partial<Record<HourCategory, number>>
+
+export interface Shift {
+  id: string
+  /** Vuoron alkupäivä ISO-muodossa */
+  date: string
+  start: string // "HH:MM"
+  end: string // "HH:MM", voi olla seuraavan päivän puolella
+  /** Tuntierittely luokittain (laskentaydin laskee) */
+  hours: Hours
+  total: number
+  note?: string
+}
+
+export type Status = 'ok' | 'warn' | 'err' | 'pending'
+
+export interface PayPeriod {
+  id: string
+  start: string
+  end: string
+  payDate: string
+  status: Status
+  /** Maksettu − odotettu, € (puuttuu, jos laskelmaa ei vielä ole) */
+  diff?: number
+  expected: number
+  paid?: number
+}
+
+export interface PayslipRow {
+  code: string
+  label: string
+  qty?: number
+  rate?: number
+  total: number
+}
+
+export interface Payslip {
+  periodId: string
+  payDate: string
+  employer: string
+  rows: PayslipRow[]
+  deductions: PayslipRow[]
+  gross: number
+  net: number
+}
+
+export interface CheckItem {
+  id: string
+  label: string
+  detail: string
+  expected: number
+  paid: number
+  status: Status
+  /** TES-viittaus, esim. "§ 28" */
+  ref: string
+  explanation?: string
+}
+
+export type PayType = 'tunti' | 'kk'
+export type Region = 'paakaupunkiseutu' | 'muu_suomi'
+export type Level = 'I' | 'II' | 'III' | 'IIIA' | 'IV' | 'IVA' | 'V'
+export type Step = 'perus' | '2v' | '7v'
+
+export interface Profile {
+  payType: PayType
+  region: Region
+  level: Level
+  step: Step
+  personalPart: number
+  trainingBonus: boolean
+  payRhythm: '2xkk' | '1xkk'
+  periodAnchor: string
+}

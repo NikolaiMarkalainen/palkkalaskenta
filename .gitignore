@@ -22,6 +22,8 @@ omat/
 *.jpeg
 *.heic
 *.webp
+# Sovelluksen omat kuvakkeet ovat sallittuja
+!public/*.png
 
 # Tallennetut verkkosivut (esim. OneDrive-esikatselu)
 *.pdf.html
@@ -35,6 +37,12 @@ omat/
 secrets/
 
 # --- Kehitys ---
+# Node / Vite
+node_modules/
+dist/
+dev-dist/
+*.local
+
 # Python
 __pycache__/
 *.pyc
