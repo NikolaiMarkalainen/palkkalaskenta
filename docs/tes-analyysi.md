@@ -180,8 +180,11 @@ vuosivapaa (§ 19) ja osa-aikaisen arkipyhäkorvaus (§ 20).
 
 ## Avoimet kysymykset
 
-- Työnantajan palkanlaskentaohje (`Palkanmaksu 2026_Vartiointiala_Kuukausipalkkaiset.pdf`) puuttuu vielä:
-  ladattu tiedosto oli OneDriven esikatselusivu, ei itse PDF. Ohjeesta selviävät palkkalajikoodit,
-  palkanmaksupäivät ja jaksojen alkamispäivät.
+- Työnantajan palkanmaksuaikataulu on analysoitu paikallisesti (`docs/private/`, ei versionhallinnassa).
+  Yleisrakenne: palkka kerran kuussa (vaatii paikallisen sopimuksen, § 36/§ 51); kuukausipalkka kuluvalta kuulta,
+  työaikalisät jaksolta 16.–15., ylityö kolmiviikkoisjaksoittain. Osa jaksoista näyttää maksettavan kuukauden
+  myöhemmin kuin § 36 ("seuraava palkanmaksupäivä" 10 pv:n laskenta-ajan jälkeen) edellyttäisi → tarkista
+  paikallisesta sopimuksesta / luottamusmieheltä.
+- Työaikalisien 1.9.2026 korotus, kun lisien jakso on 16.8.–15.9.: koskeeko uusi hinta vasta 16.9. alkaen?
 - Ilta-/yölisän kertyminen sunnuntaina ja ylityötunneilla (§ 27 viimeinen kappale).
 - Paikalliset sopimukset (§ 51): KTA-laskentatapa, palkanmaksu kerran kuussa, työaikapankki.
