@@ -1,13 +1,57 @@
-# Henkilökohtaiset palkkalaskelmat ja työnantajan sisäiset dokumentit: ei versionhallintaan
+# --- Henkilökohtaiset tiedot: EI KOSKAAN versionhallintaan ---
+# Palkkalaskelmat, työvuorolistat, työnantajan sisäiset ohjeet
 payslips/*
 !payslips/.gitkeep
 docs/private/
+private/
+personal/
+omat/
 
-# PDF:t pidetään paikallisesti (TES:n tekstiversio on repossa)
+# Dokumentit ja tiedostot, jotka voivat sisältää henkilötietoja
 *.pdf
+*.PDF
+*.docx
+*.doc
+*.odt
+*.xlsx
+*.xls
+*.ods
+*.csv
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.webp
 
+# Tallennetut verkkosivut (esim. OneDrive-esikatselu)
+*.pdf.html
+*_files/
+
+# Salaisuudet ja ympäristömuuttujat
+.env
+.env.*
+*.pem
+*.key
+secrets/
+
+# --- Kehitys ---
 # Python
 __pycache__/
 *.pyc
 .venv/
+venv/
 .pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Editorit ja käyttöjärjestelmä
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
