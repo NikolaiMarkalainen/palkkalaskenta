@@ -116,3 +116,12 @@ export function tesDueDate(periodEnd: string, rhythm: Profile['payRhythm']): str
   const ready = addDays(periodEnd, 10)
   return payDatesBetween(ready, addDays(ready, 62), rhythm)[0]
 }
+
+/**
+ * Seuraavat maksupäivät tästä päivästä alkaen (myös tämä päivä), joille ei vielä ole laskelmaa.
+ * Huom: kuluvan työjakson maksu (esim. 16.–31.12. → 15.1.) ei ole seuraava maksu, jos aiemman jakson maksu on vielä tulossa.
+ */
+export function upcomingPayDates(today: string, rhythm: Profile['payRhythm'], paid: Iterable<string> = [], n = 3): string[] {
+  const have = new Set(paid)
+  return payDatesBetween(today, addDays(today, 31 * (n + 1)), rhythm).filter((d) => !have.has(d)).slice(0, n)
+}

@@ -108,3 +108,15 @@ describe('TES § 36: ylityön viimeinen maksupäivä', () => {
     expect(tesDueDate('2026-11-29', '2xkk')).toBe('2026-12-15')
   })
 })
+
+describe('seuraavat maksupäivät', async () => {
+  const { upcomingPayDates } = await import('./schedule')
+  it('21.12.: seuraava maksu 31.12. (työaika 1.–15.12.), ei kuluvan jakson 15.1.', () => {
+    expect(upcomingPayDates('2026-12-21', '2xkk')).toEqual(['2026-12-31', '2027-01-15', '2027-01-29'])
+  })
+  it('maksupäivä itse mukana; maksetut ohitetaan', () => {
+    expect(upcomingPayDates('2026-12-15', '2xkk')[0]).toBe('2026-12-15')
+    expect(upcomingPayDates('2026-12-15', '2xkk', ['2026-12-15'])[0]).toBe('2026-12-31')
+  })
+  it('1×/kk', () => expect(upcomingPayDates('2027-03-05', '1xkk', [], 2)).toEqual(['2027-03-31', '2027-04-30']))
+})

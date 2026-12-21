@@ -2,7 +2,9 @@
   import Card from '../components/Card.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
   import { checkPay } from '../core/check'
-  import { periodOf, todayIso } from '../core/periods'
+  import { todayIso } from '../core/periods'
+  import { upcomingPayDates } from '../core/schedule'
+  import { predictPayslip } from '../core/forecast'
   import { date, hm, money, signed } from '../lib/format'
   import { go } from '../lib/router.svelte'
   import { app, ui } from '../lib/state.svelte'
@@ -18,19 +20,16 @@
   const issues = $derived(latest?.r.comparison?.checks.filter((c) => c.status !== 'ok') ?? [])
 
   // Seuraava maksu, jolle ei vielä ole laskelmaa
-  const nextPay = $derived.by(() => {
-    const have = new Set(($slips ?? []).map((s) => s.payDate))
-    let p = periodOf(todayIso(), app.profile.payRhythm)
-    for (let i = 0; i < 3 && have.has(p.payDate); i++) p = periodOf(addDays(p.end, 1), app.profile.payRhythm)
-    return p
-  })
+  const nextPay = $derived({ payDate: upcomingPayDates(todayIso(), app.profile.payRhythm, ($slips ?? []).map((s) => s.payDate), 1)[0] })
   const forecast = $derived(checkPay(nextPay.payDate, app.profile, $allShifts ?? [], undefined, $slips?.find((s) => s.parsed.kta)?.parsed.kta))
+  const predicted = $derived.by(() => {
+    try {
+      return predictPayslip(nextPay.payDate, app.profile, $allShifts ?? [], ($slips ?? []).map((s) => s.parsed))
+    } catch {
+      return undefined
+    }
+  })
 
-  function addDays(d: string, n: number) {
-    const [y, m, dd] = d.split('-').map(Number)
-    const t = new Date(y, m - 1, dd + n)
-    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
-  }
   function open(id: string) {
     ui.payslipId = id
     go('tarkistus')
@@ -90,6 +89,7 @@
       <span class="small">ennuste</span>
     </div>
     <p class="forecast num">{money(forecast.expected.gross)} <span class="small">brutto</span></p>
+    {#if predicted?.net !== undefined}<p class="small num">noin {money(predicted.net)} netto</p>{/if}
     <p class="small">
       Työaika {date(forecast.schedule.base.start)} – {date(forecast.schedule.base.end)}, {hm(forecast.expected.hours)} h tallennetuista vuoroista.
     </p>

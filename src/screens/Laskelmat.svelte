@@ -3,7 +3,7 @@
   import PredictedSlip from '../components/PredictedSlip.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
   import { predictPayslip } from '../core/forecast'
-  import { payDatesBetween } from '../core/schedule'
+  import { upcomingPayDates } from '../core/schedule'
   import { checkPay } from '../core/check'
   import { dedupeByPayDate } from '../core/import/batch'
   import { NotPayslipError, parsePayslip, type ParsedPayslip } from '../core/import/payslip'
@@ -36,17 +36,7 @@
   const short = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`
 
   // Tulevat maksut: kolme seuraavaa maksupäivää, joille ei ole laskelmaa
-  const addDaysIso = (d: string, n: number) => {
-    const [y, m, dd] = d.split('-').map(Number)
-    const t = new Date(y, m - 1, dd + n)
-    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
-  }
-  const upcoming = $derived.by(() => {
-    const have = new Set(($slips ?? []).map((s) => s.payDate))
-    const latest = $slips?.[0]?.payDate
-    const from = latest && latest > addDaysIso(todayIso(), -40) ? addDaysIso(latest, 1) : periodOf(todayIso(), app.profile.payRhythm).payDate
-    return payDatesBetween(from, addDaysIso(from, 80), app.profile.payRhythm).filter((d) => !have.has(d)).slice(0, 3)
-  })
+  const upcoming = $derived(upcomingPayDates(todayIso(), app.profile.payRhythm, ($slips ?? []).map((s) => s.payDate)))
   const fDate = $derived(upcoming.includes(ui.forecastDate) ? ui.forecastDate : upcoming[0])
   const prediction = $derived.by(() => {
     if (!fDate) return undefined
