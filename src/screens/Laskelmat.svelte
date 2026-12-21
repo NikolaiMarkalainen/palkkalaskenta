@@ -1,5 +1,6 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
+  import PayShifts from '../components/PayShifts.svelte'
   import PredictedSlip from '../components/PredictedSlip.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
   import { predictPayslip } from '../core/forecast'
@@ -180,7 +181,10 @@
       {/each}
     </div>
     {#if prediction}
-      <Card pad={false}><PredictedSlip slip={prediction} /></Card>
+      <div class="side">
+        <Card pad={false}><PredictedSlip slip={prediction} /></Card>
+        <Card><PayShifts schedule={prediction.schedule} shifts={$allShifts ?? []} /></Card>
+      </div>
     {:else}
       <Card><p class="muted">Ennustetta ei voi laskea tälle päivälle (TES-taulukossa ei ole palkkaa).</p></Card>
     {/if}
@@ -350,6 +354,7 @@
   .iconbtn:hover { border-color: var(--brand); color: var(--brand); }
   .iconbtn.danger:hover { border-color: var(--err); color: var(--err); }
 
+  .side { display: grid; gap: 12px; }
   .chips { display: flex; gap: 6px; }
   .chips button {
     flex: 1; min-height: 36px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);

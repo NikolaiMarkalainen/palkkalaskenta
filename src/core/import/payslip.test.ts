@@ -121,7 +121,7 @@ describe('parsePayslip (keksitty laskelma)', () => {
     expect(p.workPeriod).toEqual({ start: '2027-03-01', end: '2027-03-15' })
     expect(p.gross).toBe(1344.6)
     expect(p.net).toBe(1012.34) // MAKSETAAN-kenttä voittaa kertymän
-    expect(p.tax).toEqual({ p1: 15, p2: 40, limit: 20000 })
+    expect(p.tax).toEqual({ p1: 15, p2: 40, limit: 20000, counted: 5000 })
     expect(p.hourlyRate).toBe(14.84)
     expect(p.kta).toBe(16.9)
   })

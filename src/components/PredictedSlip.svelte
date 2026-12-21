@@ -64,7 +64,12 @@
 
   {#if slip.notes.length || slip.basis}
     <ul class="notes subtle">
-      {#if slip.basis}<li>Verokortti ja prosentit laskelmalta {date(slip.basis)}{#if slip.ytdBefore !== undefined}; tulot vuoden alusta ennen tätä maksua {money(slip.ytdBefore)}{/if}.</li>{/if}
+      {#if slip.basis}
+        <li>
+          Verokortti ja prosentit laskelmalta {date(slip.basis)}.{#if slip.cardIncomeBefore !== undefined} Verokortin tulorajaan laskettu tulo ennen tätä maksua {money(slip.cardIncomeBefore)} (laskelman ennakonpidätysrivin yksiköt).{/if}
+          {#if slip.ytdAfter !== undefined} Tulot vuoden alusta tämän maksun jälkeen noin {money(slip.ytdAfter)}.{/if}
+        </li>
+      {/if}
       {#each slip.notes as n, i (i)}<li>{n}</li>{/each}
     </ul>
   {/if}

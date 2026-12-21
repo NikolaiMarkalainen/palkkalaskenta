@@ -36,8 +36,10 @@ export interface PredictedSlip {
   deductions: PredictedDeduction[]
   /** Netto; puuttuu, jos ennakonpidätystä ei voitu laskea */
   net?: number
-  /** Verotettava tulo vuoden alusta ennen tätä maksua (arvio) */
-  ytdBefore?: number
+  /** Verokortin tulorajaan laskettu tulo ennen tätä maksua (arvio) */
+  cardIncomeBefore?: number
+  /** Tulot vuoden alusta tämän maksun jälkeen (arvio; laskelman "Kertymä vuoden alusta" + ennusteet) */
+  ytdAfter?: number
   /** Laskelma, jonka verokorttia ja prosentteja käytettiin */
   basis?: string
   expected: ExpectedPay
@@ -87,16 +89,20 @@ export function predictPayslip(payDate: string, profile: Profile, shifts: ShiftT
 
   // Ennakonpidätys: verokortti + tuloraja; kertymä = pohjalaskelman kertymä + väliin jäävien maksujen ennuste
   let net: number | undefined
-  let ytdBefore: number | undefined
+  let cardIncomeBefore: number | undefined
+  let ytdAfter: number | undefined
   const taxLine = basis?.lines.find((l) => l.kind === 'ennakko')
   if (basis?.tax) {
     const between = payDatesBetween(basis.payDate, payDate, profile.payRhythm).filter((d) => d > basis.payDate && d < payDate)
     const mid = between.filter((d) => d.slice(0, 4) === year).reduce((a, d) => a + grossFor(d, profile, shifts, kta), 0)
-    const basisYtd = newYear ? 0 : (taxLine?.units ?? basis.gross)
-    ytdBefore = r2(basisYtd + mid)
-    if (between.length) notes.push(`Vuoden tulokertymään lisätty ${between.length} välissä olevan maksun ennuste (${eur(r2(mid))}), koska niiden laskelmia ei ole tallennettu.`)
+    // Tulorajaan laskettu tulo = laskelman ennakkorivin YKSIKÖT (tämän verokortin kertymä), ei vuoden alun kertymä
+    const counted = basis.tax.counted ?? taxLine?.units
+    if (counted === undefined && !newYear) notes.push('Laskelmalta ei löytynyt verokortin tulorajaan laskettua tuloa; arvio käyttää vain laskelman bruttoa.')
+    cardIncomeBefore = r2((newYear ? 0 : (counted ?? basis.gross)) + mid)
+    if (basis.ytd) ytdAfter = r2((newYear ? 0 : basis.ytd.taxable) + mid + gross)
+    if (between.length) notes.push(`Kertymiin lisätty ${between.length} välissä olevan maksun ennuste (${eur(r2(mid))}), koska niiden laskelmia ei ole tallennettu.`)
     const { p1, p2, limit } = basis.tax
-    const under = Math.max(0, Math.min(gross, limit - ytdBefore))
+    const under = Math.max(0, Math.min(gross, limit - cardIncomeBefore))
     const over = gross - under
     const amount = r2((under * p1 + over * p2) / 100)
     deductions.push({
@@ -106,7 +112,13 @@ export function predictPayslip(payDate: string, profile: Profile, shifts: ShiftT
       detail: over > 0 && under > 0 ? `${eur(r2(under))} × ${p1} % + ${eur(r2(over))} × ${p2} %` : `${eur(gross)} × ${over > 0 ? p2 : p1} %`,
       amount,
     })
-    if (over > 0 && !newYear) notes.push(`Verokortin tuloraja ${eur(limit)} on ylittynyt, joten pidätys on ${p2} %.`)
+    if (over > 0 && !newYear) {
+      notes.push(
+        under > 0
+          ? `Verokortin tuloraja ${eur(limit)} ylittyy tässä maksussa: ${eur(r2(under))} pidätetään ${p1} % ja loput ${p2} %.`
+          : `Verokortin tuloraja ${eur(limit)} on jo ylittynyt (tulorajaan laskettu ${eur(cardIncomeBefore)}), joten koko maksusta pidätetään ${p2} % vuoden loppuun, ellei verokorttia muuteta.`,
+      )
+    } else if (!newYear) notes.push(`Tulorajaan jäljellä ${eur(r2(limit - cardIncomeBefore - gross))} tämän maksun jälkeen.`)
     net = r2(gross - deductions.reduce((a, d) => a + d.amount, 0))
   } else {
     notes.push('Ennakonpidätystä ei voi laskea: tuo palkkalaskelma, josta verokortin prosentit ja tuloraja luetaan.')
@@ -116,5 +128,5 @@ export function predictPayslip(payDate: string, profile: Profile, shifts: ShiftT
   if (assumed.length) notes.push(`Oletukseen perustuvat erät (merkitty): ${assumed.join(', ')}.`)
   if (expected.section10Amount) notes.push(`Mahdollinen § 10 -korvaus ${eur(expected.section10Amount)} ei ole mukana bruttossa.`)
 
-  return { payDate, schedule, lines, gross, deductions, net, ytdBefore, basis: basis?.payDate, expected, notes }
+  return { payDate, schedule, lines, gross, deductions, net, cardIncomeBefore, ytdAfter, basis: basis?.payDate, expected, notes }
 }

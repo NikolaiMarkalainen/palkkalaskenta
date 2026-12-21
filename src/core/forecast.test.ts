@@ -36,7 +36,7 @@ describe('ennustelaskelma', () => {
   })
 
   it('ennakko: kertymä 5000 → 500 € 20 %, loput 40 % (tuloraja 5500)', () => {
-    expect(p.ytdBefore).toBe(5000)
+    expect(p.cardIncomeBefore).toBe(5000)
     const tax = p.deductions.find((x) => x.kind === 'ennakko')!
     expect(tax.amount).toBe(100 + 274.88)
     expect(tax.detail).toMatch(/500,00 € × 20 % \+ 687,20 € × 40 %/)
@@ -47,7 +47,7 @@ describe('ennustelaskelma', () => {
     // 15.4. laskelmaa ei ole → 30.4. maksun kertymään lisätään 15.4. ennuste
     const more = [...shifts, ...['01', '02'].map((d) => ({ date: `2027-04-${d}`, start: '08:00', end: '16:00' }))]
     const q = predictPayslip('2027-04-30', me, more, [base])
-    expect(q.ytdBefore).toBe(5000 + 1187.2)
+    expect(q.cardIncomeBefore).toBe(5000 + 1187.2)
     expect(q.deductions.find((x) => x.kind === 'ennakko')!.detail).toMatch(/× 40 %$/)
     expect(q.notes.join(' ')).toMatch(/välissä olevan maksun/)
   })
@@ -55,7 +55,7 @@ describe('ennustelaskelma', () => {
   it('uusi vuosi: kertymä alkaa nollasta, huomautus', () => {
     const dec: ParsedPayslip = { ...base, payDate: '2027-12-31' }
     const q = predictPayslip('2028-01-14', me, [{ date: '2027-12-20', start: '08:00', end: '16:00' }], [dec])
-    expect(q.ytdBefore).toBe(0)
+    expect(q.cardIncomeBefore).toBe(0)
     expect(q.deductions.find((x) => x.kind === 'ennakko')!.detail).toMatch(/× 20 %$/)
     expect(q.notes.join(' ')).toMatch(/Uusi vuosi 2028/)
   })
@@ -70,5 +70,21 @@ describe('ennustelaskelma', () => {
   it('pohjaksi uusin laskelma ennen maksupäivää (ei myöhempää)', () => {
     const later = { ...base, payDate: '2027-05-15', tax: { p1: 1, p2: 2, limit: 1 } }
     expect(predictPayslip('2027-04-15', me, shifts, [later, base]).basis).toBe('2027-03-31')
+  })
+})
+
+describe('tuloraja lasketaan verokortin kertymästä, ei vuoden alusta', () => {
+  // Muutosverokortti: vuoden alusta 20 000 €, mutta tulorajaan laskettu vain 5 000 €
+  const card: ParsedPayslip = { ...base, tax: { p1: 20, p2: 40, limit: 5500, counted: 5000 }, ytd: { taxable: 20000, withheld: 2000 } }
+  const p = predictPayslip('2027-04-15', me, shifts, [card])
+  it('raja-arvo verokortin kertymästä', () => {
+    expect(p.cardIncomeBefore).toBe(5000)
+    expect(p.deductions.find((x) => x.kind === 'ennakko')!.detail).toMatch(/500,00 € × 20 %/)
+  })
+  it('vuoden alun kertymä näytetään erikseen', () => expect(p.ytdAfter).toBe(20000 + 1187.2))
+  it('huomautus kertoo rajan ylittymisestä tässä maksussa', () => expect(p.notes.join(' ')).toMatch(/ylittyy tässä maksussa/))
+  it('rajaan jäljellä, kun ei ylity', () => {
+    const q = predictPayslip('2027-04-15', me, shifts, [{ ...card, tax: { p1: 20, p2: 40, limit: 9000, counted: 5000 } }])
+    expect(q.notes.join(' ')).toMatch(/Tulorajaan jäljellä 2 812,80 €/)
   })
 })

@@ -57,7 +57,10 @@ export interface ParsedPayslip {
   gross: number
   /** Maksetaan */
   net: number
-  tax?: { p1: number; p2: number; limit: number }
+  /** Verokortti: prosentit, tuloraja ja tulorajaan laskettu tulo tämän maksun jälkeen (ennakkorivin YKSIKÖT) */
+  tax?: { p1: number; p2: number; limit: number; counted?: number }
+  /** Kertymä vuoden alusta (tämä maksu mukaan lukien) */
+  ytd?: { taxable: number; withheld: number }
   hourlyRate?: number
   kta?: number
 }
@@ -234,17 +237,24 @@ export function parsePayslip(items: TextItem[]): ParsedPayslip {
 
   if (!lines.length) throw new NotPayslipError('Laskelmasta ei löytynyt palkkaeriä.')
 
-  // Kertymä palkkakaudelta
-  const kv = new Map<string, number>()
-  const kIdx = all.findIndex((r) => r[0].str.trim() === 'KERTYMÄ PALKKAKAUDELTA')
-  if (kIdx >= 0) {
-    for (let r = kIdx + 1; r < all.length; r++) {
+  // Kertymät: "nimi … summa" -rivit otsikon alla seuraavaan KERTYMÄ-otsikkoon asti
+  const section = (title: string) => {
+    const out = new Map<string, number>()
+    const idx = all.findIndex((r) => r[0].str.trim() === title)
+    if (idx < 0) return out
+    for (let r = idx + 1; r < all.length; r++) {
       const name = all[r][0].str.trim()
-      if (/^KERTYMÄ/.test(name)) break
+      if (/^KERTYMÄ|^VEROTUSTIEDOT/.test(name)) break
       const v = all[r].length > 1 ? parseNumber(all[r].at(-1)!.str) : undefined
-      if (v !== undefined) kv.set(name, v)
+      if (v !== undefined) out.set(name, v)
     }
+    return out
   }
+  const kv = section('KERTYMÄ PALKKAKAUDELTA')
+  const yv = section('KERTYMÄ VUODEN ALUSTA')
+  const ytd = yv.has('Ennakonpid. al. tul')
+    ? { taxable: yv.get('Ennakonpid. al. tul')!, withheld: Math.abs(yv.get('Ennakonpidätys') ?? 0) }
+    : undefined
   const earnings = lines.filter((l) => !DEDUCTION_KINDS.includes(l.kind))
   const gross = kv.get('Rahapalkka') ?? round2(earnings.reduce((a, l) => a + l.total, 0))
   net ??= kv.get('Maksetaan') ?? round2(gross + lines.filter((l) => DEDUCTION_KINDS.includes(l.kind)).reduce((a, l) => a + l.total, 0))
@@ -258,7 +268,10 @@ export function parsePayslip(items: TextItem[]): ParsedPayslip {
   const p1 = pct(/^PROSENTTI1\s+([\d,]+)\s*%$/)
   const p2 = pct(/^PROSENTTI2\s+([\d,]+)\s*%$/)
   const limit = pct(/^TULORAJA\s+([\d\s,]+)€?$/)
-  const tax = p1 !== undefined && p2 !== undefined && limit !== undefined ? { p1, p2, limit } : undefined
+  // Ennakonpidätysrivin YKSIKÖT = tämän verokortin tulorajaan laskettu tulo tämä maksu mukaan lukien
+  // (ei välttämättä vuoden alusta: muutosverokortin raja koskee sen voimaantulon jälkeen maksettua tuloa)
+  const counted = lines.find((l) => l.kind === 'ennakko')?.units
+  const tax = p1 !== undefined && p2 !== undefined && limit !== undefined ? { p1, p2, limit, ...(counted !== undefined ? { counted } : {}) } : undefined
   const num = (label: string) => {
     const v = below(all, label, 2).map(parseNumber).find((x) => x !== undefined)
     return v
@@ -270,7 +283,7 @@ export function parsePayslip(items: TextItem[]): ParsedPayslip {
     ? { start: periods.map((p) => p.start).sort()[0], end: periods.map((p) => p.end).sort().at(-1)! }
     : undefined
 
-  return { payDate, payPeriod, workPeriod, lines, gross, net, tax, hourlyRate: num('TUNTIPALKKA') ?? num('TASOPALKKA'), kta: num('KTA') }
+  return { payDate, payPeriod, workPeriod, lines, gross, net, tax, ...(ytd ? { ytd } : {}), hourlyRate: num('TUNTIPALKKA') ?? num('TASOPALKKA'), kta: num('KTA') }
 }
 
 export const round2 = (v: number) => Math.round(v * 100) / 100

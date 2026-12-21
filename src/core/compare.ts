@@ -311,6 +311,7 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
   const tax = deductions.find((l) => l.kind === 'ennakko')
   if (tax && slip.tax && tax.units !== undefined) {
     // YKSIKÖT = tulojen kertymä tämän palkan jälkeen; tuloraja jakaa palkan kahteen prosenttiin
+    // YKSIKÖT = tämän verokortin tulorajaan laskettu tulo tämä maksu mukaan lukien
     const before = tax.units - slip.gross
     const under = Math.max(0, Math.min(slip.gross, slip.tax.limit - before))
     const over = slip.gross - under
@@ -328,7 +329,7 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
       ref: 'Verokortti',
       explanation: ok
         ? over > 0
-          ? `Vuoden tuloraja ${eur(slip.tax.limit)} ylittyi tässä palkassa, joten osa pidätetään ${slip.tax.p2} %:lla. Loppuvuoden palkoista pidätetään ${slip.tax.p2} %, ellei verokorttia muuteta.`
+          ? `Verokortin tuloraja ${eur(slip.tax.limit)} ylittyi tässä palkassa: tulorajaan laskettu tulo oli ennen maksua ${eur(r2(before))}, joten ${eur(r2(under))} pidätettiin ${slip.tax.p1} %:lla ja ${eur(r2(over))} ${slip.tax.p2} %:lla. Loppuvuoden palkoista pidätetään ${slip.tax.p2} %, ellei verokorttia muuteta.${slip.ytd ? ` (Tulot vuoden alusta ${eur(slip.ytd.taxable)} ovat eri luku: tulorajaan lasketaan vain tämän verokortin voimaantulon jälkeinen tulo.)` : ''}`
           : undefined
         : `Verokortin (${slip.tax.p1} % / ${slip.tax.p2} %, tuloraja ${eur(slip.tax.limit)}) mukaan pidätys olisi ${eur(calc)}, laskelmalla ${eur(Math.abs(tax.total))}.`,
     })

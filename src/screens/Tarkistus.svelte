@@ -1,5 +1,6 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
+  import PayShifts from '../components/PayShifts.svelte'
   import PayslipPicker, { type PickerItem } from '../components/PayslipPicker.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
   import { checkPay } from '../core/check'
@@ -93,6 +94,8 @@
       <button class="btn block" onclick={() => go('laskelmat')}>Tuo laskelma</button>
     </Card>
   {/if}
+
+  <Card><PayShifts schedule={sch} shifts={$shiftsQ ?? []} /></Card>
 
   <Card>
     <h3>Mitä tähän maksuun kuuluu</h3>
