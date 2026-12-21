@@ -90,7 +90,12 @@ export async function importShifts({ add, remove, files = [] }: ShiftImport): Pr
         source: 'velho' as const, id: newId(), createdAt: t, updatedAt: t,
       })),
     )
-    for (const f of files) await addFile(f.file, 'shiftlist', f.periodId)
+    // Tuloste jakson tiedostoksi (myös kun kaikki vuorot olivat jo tallessa); samaa tiedostoa ei tallenneta kahdesti
+    for (const f of files) {
+      const existing = await db.files.where('periodId').equals(f.periodId).toArray()
+      if (existing.some((e) => e.kind === 'shiftlist' && e.name === f.file.name && e.size === f.file.size)) continue
+      await addFile(f.file, 'shiftlist', f.periodId)
+    }
   })
 }
 

@@ -61,6 +61,17 @@ describe('vuorot', () => {
     expect((await db.files.toArray()).map((f) => [f.name, f.kind, f.periodId])).toEqual([['vuorot.pdf', 'shiftlist', '2027-03-a']])
   })
 
+  it('tuloste tallentuu jakson tiedostoksi, vaikka uusia vuoroja ei ole; sama tiedosto vain kerran', async () => {
+    await importShifts({ add: [], remove: [], files: [{ file: pdf('vuorot.pdf'), periodId: '2027-03-a' }] })
+    await importShifts({ add: [], remove: [], files: [{ file: pdf('vuorot.pdf'), periodId: '2027-03-a' }, { file: pdf('toinen.pdf'), periodId: '2027-03-b' }] })
+    expect((await db.files.toArray()).map((f) => [f.name, f.periodId]).sort()).toEqual([['toinen.pdf', '2027-03-b'], ['vuorot.pdf', '2027-03-a']])
+  })
+
+  it('poissaolo ja hälytys tallentuvat vuorolle', async () => {
+    await importShifts({ add: [{ date: '2027-03-05', start: '04:55', end: '14:30', code: '2KPA', absence: 'S', callIn: 2 }], remove: [] })
+    expect((await getShiftsBetween('2027-03-05', '2027-03-05'))[0]).toMatchObject({ absence: 'S', callIn: 2 })
+  })
+
   it('epäonnistunut tuonti ei muuta mitään', async () => {
     const keep = await addShift({ date: '2027-03-05', start: '14:00', end: '22:00' })
     const dupId = (await db.shifts.get(keep))!

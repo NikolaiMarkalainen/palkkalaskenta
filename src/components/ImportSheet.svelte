@@ -156,8 +156,8 @@
 
       {#if loaded.length}
         <p class="subtle">{multi ? 'Tulosteet tallennetaan' : 'Tuloste tallennetaan'} myös jaksojen tiedostoiksi tälle laitteelle.</p>
-        <button class="btn primary" onclick={save} disabled={saving || (!chosen.length && rows.length > 0)}>
-          {saving ? 'Tallennetaan…' : chosen.length ? `Tallenna ${chosen.length} vuoroa` : multi ? 'Tallenna tulosteet' : 'Tallenna tuloste'}
+        <button class="btn primary" onclick={save} disabled={saving}>
+          {saving ? 'Tallennetaan…' : chosen.length ? `Tallenna ${chosen.length} vuoroa` : multi ? 'Tallenna vain tulosteet' : 'Tallenna vain tuloste'}
         </button>
       {/if}
     {/if}

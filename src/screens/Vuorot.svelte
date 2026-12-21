@@ -8,6 +8,7 @@
   import { dayInfo, holidaysOfYear } from '../core/holidays'
   import { periodOf, todayIso } from '../core/periods'
   import { splitShift } from '../core/shiftHours'
+  import { summarizeWorkPeriod, workPeriodOf } from '../core/workPeriod'
   import { date, day, hm } from '../lib/format'
   import { app, ui } from '../lib/state.svelte'
   import type { HourCategory } from '../lib/types'
@@ -24,7 +25,7 @@
   const today = todayIso()
   let selectedDate = $state(today)
   let month = $state(today.slice(0, 7))
-  let view = $state<'kalenteri' | 'lista'>('kalenteri')
+  let view = $state<'kalenteri' | 'lista' | 'tyojakso'>('kalenteri')
 
   const period = $derived(periodOf(selectedDate, app.profile.payRhythm))
   $effect(() => {
@@ -44,6 +45,17 @@
   const rows = $derived(split($periodQuery))
   const dayRows = $derived(monthRows.filter((s) => s.date === selectedDate))
   const selectedInfo = $derived(dayInfo(selectedDate))
+
+  // Työjakso (3 vk, § 29): valitun päivän jakso
+  const wp = $derived(workPeriodOf(selectedDate, app.profile))
+  const wpQuery = $derived(shiftsBetween(wp.start, wp.end))
+  const work = $derived(summarizeWorkPeriod(wp, $wpQuery ?? [], app.profile, today))
+  const wpPct = $derived(Math.min(100, (work.hours / work.limit) * 100))
+  const contractPct = $derived(work.contractHours !== undefined ? Math.min(100, (work.contractHours / work.limit) * 100) : undefined)
+  function moveWork(n: number) {
+    selectDay(shift(n < 0 ? wp.start : wp.end, n < 0 ? -21 : 1))
+  }
+  const wsum = (k: HourCategory) => work.totals[k] ?? 0
 
   const sum = (k: HourCategory) => rows.reduce((a, s) => a + (s.hours[k] ?? 0), 0)
   const total = $derived(rows.reduce((a, s) => a + s.total, 0))
@@ -137,6 +149,7 @@
   <div class="seg" role="tablist" aria-label="Näkymä">
     <button role="tab" aria-selected={view === 'kalenteri'} class={{ on: view === 'kalenteri' }} onclick={() => (view = 'kalenteri')}>Kalenteri</button>
     <button role="tab" aria-selected={view === 'lista'} class={{ on: view === 'lista' }} onclick={() => (view = 'lista')}>Jakson vuorot</button>
+    <button role="tab" aria-selected={view === 'tyojakso'} class={{ on: view === 'tyojakso' }} onclick={() => (view = 'tyojakso')}>Työjakso</button>
   </div>
 
   {#if view === 'kalenteri'}
@@ -197,6 +210,115 @@
     </Card>
   {/if}
 
+  {#if view === 'tyojakso'}
+    <Card>
+      <div class="periodbar">
+        <button class="nav" aria-label="Edellinen työjakso" onclick={() => moveWork(-1)}>‹</button>
+        <div class="ptitle">
+          <strong class="num">{date(work.start)} – {date(work.end)}</strong>
+          <span class="subtle">Työjakso 3 vk (TES § 29){#if work.ongoing} · kesken{/if}</span>
+        </div>
+        <button class="nav" aria-label="Seuraava työjakso" onclick={() => moveWork(1)}>›</button>
+      </div>
+      <div class="spread">
+        <p class="big num">{hm(work.hours)} h <span class="subtle limit">/ {work.limit} h</span></p>
+        <span class="subtle count">{work.shifts.length} {work.shifts.length === 1 ? 'vuoro' : 'vuoroa'}</span>
+      </div>
+      <div class="meter" role="img" aria-label="Tunnit suhteessa ylityörajaan">
+        <span class={['fill', { over: work.overtime.overtime > 0 }]} style:width="{wpPct}%"></span>
+        {#if contractPct !== undefined}<span class="mark" style:left="{contractPct}%" title="Sopimuksen tunnit"></span>{/if}
+      </div>
+      <div class="facts">
+        {#if work.overtime.overtime}
+          <div class="fact ot"><span>Ylityö</span><strong class="num">{hm(work.overtime.overtime)} h</strong>
+            <span class="subtle">{hm(work.overtime.ot50)} h +50 %{#if work.overtime.ot100} · {hm(work.overtime.ot100)} h +100 %{/if}</span></div>
+        {:else}
+          <div class="fact"><span>Ylityörajaan</span><strong class="num">{hm(work.toLimit)} h</strong><span class="subtle">{work.ongoing ? 'jäljellä' : 'jäi alle'}</span></div>
+        {/if}
+        {#if work.overtime.lisatyo !== undefined}
+          <div class="fact"><span>Lisätyö</span><strong class="num">{hm(work.overtime.lisatyo)} h</strong><span class="subtle">yli sopimuksen {work.contractHours} h</span></div>
+        {/if}
+        <div class="fact"><span>Tehty työ</span><strong class="num">{hm(work.worked)} h</strong><span class="subtle">ilman poissaoloja</span></div>
+        {#if work.absence}<div class="fact"><span>Poissaolot</span><strong class="num">{hm(work.absence)} h</strong><span class="subtle">luetaan työaikaan</span></div>{/if}
+        {#if work.callIn}<div class="fact"><span>Hälytystyö</span><strong class="num">{hm(work.callIn)} h</strong><span class="subtle">§ 31 korvaus</span></div>{/if}
+      </div>
+      <p class={['payline', { late: work.late }]}>
+        {#if work.payDate}
+          Jakson ylityö maksetaan <strong>{date(work.payDate)}</strong>{#if work.tesDue}{' · '}TES § 36: viimeistään {date(work.tesDue)}{/if}
+          {#if work.late}<br />Maksu on myöhemmin kuin TES edellyttää (ellei paikallisesti ole sovittu toisin).{/if}
+        {:else}
+          Ylityön maksupäivää ei voitu päätellä.
+        {/if}
+      </p>
+    </Card>
+
+    <h2 class="section-title">Viikot</h2>
+    <Card>
+      <div class="weeks">
+        {#each work.weeks as w (w.week)}
+          <div class="week">
+            <span class="subtle">Vko {w.week} · {date(w.start).slice(0, -4)}–{date(w.end).slice(0, -4)}</span>
+            <strong class="num">{hm(w.hours)} h</strong>
+            <span class="subtle">{w.shifts} {w.shifts === 1 ? 'vuoro' : 'vuoroa'}</span>
+          </div>
+        {/each}
+      </div>
+      <div class="grid">
+        {#each totals as t (t.key)}
+          <div class={['cell', { zero: !wsum(t.key) }]}>
+            <span class="swatch" style:background={t.color}></span>
+            <span class="subtle">{t.label}</span>
+            <strong class="num">{hm(wsum(t.key))}</strong>
+          </div>
+        {/each}
+      </div>
+    </Card>
+
+    <h2 class="section-title">Vuorot</h2>
+    {#if work.shifts.length}
+      <Card pad={false}>
+        <ul class="shifts list">
+          {#each work.shifts as s, i (s.shift.id)}
+            {#if i === 0 || work.shifts[i - 1].week !== s.week}<li class="wkhead subtle">Viikko {s.week}</li>{/if}
+            <li>
+              <button onclick={() => (editing = s.shift)}>
+                <div class="when">
+                  <strong>{day(s.shift.date)}</strong>
+                  <span class="num">{s.shift.start}–{s.shift.end}</span>
+                </div>
+                <div class="what">
+                  <div class="spread">
+                    <span class="num">{hm(s.total)} h <span class="subtle">· yht. {hm(s.cumulative)} h</span></span>
+                    <span class="tags">
+                      {#if s.shift.absence}<span class="tag abs">{s.shift.absence === 'S' ? 'Sairaus' : s.shift.absence}</span>{/if}
+                      {#if s.shift.callIn}<span class="tag call">Hälytys {hm(s.shift.callIn)}</span>{/if}
+                      {#if s.overLimit}<span class="tag over">Ylityö {hm(s.overLimit)}</span>{/if}
+                    </span>
+                  </div>
+                  {#if s.shift.absence}
+                    <span class="subtle">Poissaolo: ei vuorolisiä, tunnit luetaan työaikaan</span>
+                  {:else}
+                    <HoursBar hours={s.hours} total={s.total} />
+                    <span class="tags">
+                      {#if s.hours.ilta}<span class="tag ilta">Ilta {hm(s.hours.ilta)}</span>{/if}
+                      {#if s.hours.yo}<span class="tag yo">Yö {hm(s.hours.yo)}</span>{/if}
+                      {#if s.hours.la}<span class="tag la">La {hm(s.hours.la)}</span>{/if}
+                      {#if s.hours.su}<span class="tag su">Su {hm(s.hours.su)}</span>{/if}
+                      {#if s.hours.erla}<span class="tag erla">ErLa {hm(s.hours.erla)}</span>{/if}
+                    </span>
+                  {/if}
+                  {#each s.days.filter((d) => d.name) as d (d.date)}<span class="subtle">📅 {d.name}</span>{/each}
+                </div>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </Card>
+      <p class="subtle small">Ylityö lasketaan koko jakson tunneista; merkintä näyttää vuoron, jonka aikana {work.limit} h raja ylittyi. Poissaolot (sairaus ym.) luetaan työaikaan (§ 29).</p>
+    {:else}
+      <Card><p class="muted none">Ei vuoroja tällä työjaksolla. Tuo jakson vuorotulosteet, jotta ylityö voidaan laskea.</p></Card>
+    {/if}
+  {:else}
   <Card>
     <div class="periodbar">
       <button class="nav" aria-label="Edellinen jakso" onclick={() => movePeriod(-1)}>‹</button>
@@ -223,6 +345,7 @@
       <StoredFiles periodId={period.id} kind="shiftlist" buttonLabel="Liitä tuloste jaksoon (PDF)" />
     </div>
   </Card>
+  {/if}
 
   {#if view === 'kalenteri'}
     <Card>
@@ -300,7 +423,7 @@
   .toolbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .seg {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
     padding: 3px;
     border-radius: 12px;
     background: var(--surface-2);
@@ -376,4 +499,23 @@
   .tag.la { background: var(--c-la); }
   .tag.su { background: var(--c-su); }
   .tag.erla { background: var(--c-erla); }
+  .tag.abs { background: var(--ink-2); }
+  .tag.call { background: var(--brand); }
+  .tag.over { background: var(--warn, #b45309); }
+  .limit { font-size: 1rem; font-weight: 600; }
+  .meter { position: relative; height: 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); margin-top: 8px; }
+  .meter .fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--brand); }
+  .meter .fill.over { background: var(--warn, #b45309); }
+  .meter .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 12px; }
+  .fact { display: flex; flex-direction: column; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 0.85rem; }
+  .fact strong { font-size: 1.15rem; }
+  .fact.ot { background: color-mix(in srgb, var(--warn, #b45309) 14%, var(--surface)); }
+  .payline { margin: 12px 0 0; font-size: 0.88rem; }
+  .payline.late { color: var(--warn, #b45309); }
+  .weeks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .week { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 8px; border-radius: var(--radius-sm); background: var(--surface-2); }
+  .week strong { font-size: 1.1rem; }
+  .wkhead { padding: 8px 16px 4px; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-2); }
+  .small { font-size: 0.82rem; }
 </style>
