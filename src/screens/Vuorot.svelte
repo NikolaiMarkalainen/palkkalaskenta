@@ -2,12 +2,28 @@
   import Card from '../components/Card.svelte'
   import HoursBar from '../components/HoursBar.svelte'
   import PeriodPicker from '../components/PeriodPicker.svelte'
-  import { shifts } from '../lib/mock'
-  import { day, hm } from '../lib/format'
+  import ShiftSheet from '../components/ShiftSheet.svelte'
+  import StoredFiles from '../components/StoredFiles.svelte'
+  import { splitShift } from '../core/shiftHours'
+  import { todayIso } from '../core/periods'
+  import { date, day, hm } from '../lib/format'
+  import { periods, selectPeriodOf, selectedPeriod, ui } from '../lib/state.svelte'
   import type { HourCategory } from '../lib/types'
+  import {
+    addShift,
+    deleteShift,
+    requestPersistence,
+    shiftsBetween,
+    updateShift,
+    type ShiftInput,
+    type StoredShift,
+  } from '../storage'
 
-  const sum = (k: HourCategory) => shifts.reduce((a, s) => a + (s.hours[k] ?? 0), 0)
-  const total = shifts.reduce((a, s) => a + s.total, 0)
+  const period = $derived(selectedPeriod())
+  const query = $derived(shiftsBetween(period.start, period.end))
+  const rows = $derived(($query ?? []).map((s) => ({ ...s, ...splitShift(s) })))
+  const sum = (k: HourCategory) => rows.reduce((a, s) => a + (s.hours[k] ?? 0), 0)
+  const total = $derived(rows.reduce((a, s) => a + s.total, 0))
 
   const totals: { key: HourCategory; label: string; color: string }[] = [
     { key: 'ilta', label: 'Ilta 18–22', color: 'var(--c-ilta)' },
@@ -17,23 +33,50 @@
     { key: 'suIlta', label: 'Su ilta', color: 'var(--c-su)' },
     { key: 'suYo', label: 'Su yö', color: 'var(--c-su)' },
     { key: 'erla', label: 'Erityis-la', color: 'var(--c-erla)' },
+    { key: 'erlaIlta', label: 'ErLa ilta', color: 'var(--c-erla)' },
+    { key: 'erlaYo', label: 'ErLa yö', color: 'var(--c-erla)' },
   ]
+
+  // Lomake: undefined = suljettu, null = uusi vuoro, olio = muokattava vuoro
+  let editing = $state<StoredShift | null | undefined>(undefined)
+
+  const defaults = $derived.by((): ShiftInput => {
+    const last = rows.at(-1)
+    const today = todayIso()
+    const d = today >= period.start && today <= period.end ? today : period.start
+    return { date: d, start: last?.start ?? '14:00', end: last?.end ?? '22:00' }
+  })
+
+  async function save(input: ShiftInput) {
+    if (editing) await updateShift(editing.id, input)
+    else {
+      await addShift(input)
+      requestPersistence() // pyydä selainta säilyttämään tiedot pysyvästi
+    }
+    editing = undefined
+    if (input.date < period.start || input.date > period.end) selectPeriodOf(input.date)
+  }
+
+  async function remove() {
+    if (editing) await deleteShift(editing.id)
+    editing = undefined
+  }
 </script>
 
 <div class="stack">
-  <PeriodPicker />
+  <PeriodPicker items={periods()} selected={period.id} onselect={(id) => (ui.periodId = id)} />
 
   <Card>
     <div class="spread">
       <div>
-        <span class="subtle">Tunnit yhteensä</span>
+        <span class="subtle">{date(period.start)} – {date(period.end)} · maksu {date(period.payDate)}</span>
         <p class="big num">{hm(total)} h</p>
       </div>
-      <span class="subtle">{shifts.length} vuoroa</span>
+      <span class="subtle count">{rows.length} {rows.length === 1 ? 'vuoro' : 'vuoroa'}</span>
     </div>
     <div class="grid">
       {#each totals as t (t.key)}
-                <div class={['cell', { zero: !sum(t.key) }]}>
+        <div class={['cell', { zero: !sum(t.key) }]}>
           <span class="swatch" style:background={t.color}></span>
           <span class="subtle">{t.label}</span>
           <strong class="num">{hm(sum(t.key))}</strong>
@@ -43,45 +86,67 @@
   </Card>
 
   <div class="actions">
-    <button class="btn primary">＋ Lisää vuoro</button>
-    <button class="btn">Tuo vuorotuloste (PDF)</button>
+    <button class="btn primary" onclick={() => (editing = null)}>＋ Lisää vuoro</button>
+    <StoredFiles periodId={period.id} kind="shiftlist" buttonLabel="Tallenna vuorotuloste" />
   </div>
 
   <h2 class="section-title">Vuorot</h2>
-  <Card pad={false}>
-    <ul class="shifts">
-      {#each shifts as s (s.id)}
-        <li>
-          <div class="when">
-            <strong>{day(s.date)}</strong>
-            <span class="num">{s.start}–{s.end}</span>
-          </div>
-          <div class="what">
-            <div class="spread">
-              <span class="num">{hm(s.total)} h</span>
-              <span class="tags">
-                {#if s.hours.la}<span class="tag la">La {hm(s.hours.la)}</span>{/if}
-                {#if s.hours.su}<span class="tag su">Su {hm(s.hours.su)}</span>{/if}
-                {#if s.hours.erla}<span class="tag erla">ErLa {hm(s.hours.erla)}</span>{/if}
-              </span>
-            </div>
-            <HoursBar hours={s.hours} total={s.total} />
-            {#if s.note}<span class="subtle">{s.note}</span>{/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
-  </Card>
-
-  <div class="legend subtle">
-    <span><i style:background="var(--c-normal)"></i>Päivä</span>
-    <span><i style:background="var(--c-ilta)"></i>Ilta</span>
-    <span><i style:background="var(--c-yo)"></i>Yö</span>
-  </div>
+  {#if rows.length}
+    <Card pad={false}>
+      <ul class="shifts">
+        {#each rows as s (s.id)}
+          <li>
+            <button onclick={() => (editing = s)}>
+              <div class="when">
+                <strong>{day(s.date)}</strong>
+                <span class="num">{s.start}–{s.end}</span>
+              </div>
+              <div class="what">
+                <div class="spread">
+                  <span class="num">{hm(s.total)} h</span>
+                  <span class="tags">
+                    {#if s.hours.la}<span class="tag la">La {hm(s.hours.la)}</span>{/if}
+                    {#if s.hours.su}<span class="tag su">Su {hm(s.hours.su)}</span>{/if}
+                    {#if s.hours.erla}<span class="tag erla">ErLa {hm(s.hours.erla)}</span>{/if}
+                  </span>
+                </div>
+                <HoursBar hours={s.hours} total={s.total} />
+                {#each s.days.filter((d) => d.name) as d (d.date)}<span class="subtle">📅 {d.name}</span>{/each}
+                {#if s.note}<span class="subtle">{s.note}</span>{/if}
+              </div>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </Card>
+    <div class="legend subtle">
+      <span><i style:background="var(--c-normal)"></i>Päivä</span>
+      <span><i style:background="var(--c-ilta)"></i>Ilta</span>
+      <span><i style:background="var(--c-yo)"></i>Yö</span>
+    </div>
+  {:else}
+    <Card>
+      <div class="empty">
+        <h2>Ei vuoroja tällä jaksolla</h2>
+        <p class="muted">Lisää vuorot, niin lasken ilta-, yö-, lauantai- ja sunnuntaitunnit automaattisesti.</p>
+      </div>
+    </Card>
+  {/if}
 </div>
+
+{#if editing !== undefined}
+  <ShiftSheet
+    shift={editing ?? undefined}
+    {defaults}
+    onsave={save}
+    ondelete={editing ? remove : undefined}
+    onclose={() => (editing = undefined)}
+  />
+{/if}
 
 <style>
   .big { font-size: 1.8rem; font-weight: 750; }
+  .count { white-space: nowrap; align-self: flex-start; }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -103,13 +168,18 @@
   .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
   .shifts { list-style: none; margin: 0; padding: 0; }
-  .shifts li {
+  .shifts li + li { border-top: 1px solid var(--line); }
+  .shifts button {
     display: grid;
     grid-template-columns: 92px 1fr;
     gap: 12px;
+    width: 100%;
     padding: 12px 16px;
+    border: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
   }
-  .shifts li + li { border-top: 1px solid var(--line); }
   .when { display: flex; flex-direction: column; font-size: 0.9rem; }
   .what { display: flex; flex-direction: column; gap: 6px; }
   .tags { display: flex; gap: 4px; }
@@ -120,4 +190,5 @@
   .legend { display: flex; gap: 14px; justify-content: center; }
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .empty { text-align: center; padding: 14px 6px; display: flex; flex-direction: column; gap: 6px; }
 </style>

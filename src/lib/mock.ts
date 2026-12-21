@@ -1,36 +1,13 @@
 // KEKSITTYÄ esimerkkidataa näkymien rakentamiseen. Ei kenenkään oikeita tietoja.
-// Korvataan laskentaytimellä ja käyttäjän omilla (laitteelle tallennetuilla) tiedoilla.
+// Käytössä vain Yhteenveto- ja Tarkistus-näkymissä, kunnes laskentaydin tuottaa vertailun.
 
-import type { CheckItem, PayPeriod, Payslip, Profile, Shift } from './types'
-
-export const profile: Profile = {
-  payType: 'tunti',
-  region: 'paakaupunkiseutu',
-  level: 'III',
-  step: 'perus',
-  personalPart: 0,
-  trainingBonus: true,
-  payRhythm: '2xkk',
-  periodAnchor: '2025-12-01',
-}
-
-export const hourlyRate = 13.43 // Taso III, PKS, perus, 1.9.2026–
+import type { CheckItem, PayPeriod, Payslip } from './types'
 
 export const periods: PayPeriod[] = [
   { id: '2026-12b', start: '2026-12-16', end: '2026-12-31', payDate: '2027-01-15', status: 'pending', expected: 1138.42 },
   { id: '2026-12a', start: '2026-12-01', end: '2026-12-15', payDate: '2026-12-31', status: 'err', expected: 1025.76, paid: 1006.3, diff: -19.46 },
   { id: '2026-11b', start: '2026-11-16', end: '2026-11-30', payDate: '2026-12-15', status: 'ok', expected: 1187.05, paid: 1187.07, diff: 0.02 },
   { id: '2026-11a', start: '2026-11-01', end: '2026-11-15', payDate: '2026-11-30', status: 'ok', expected: 964.2, paid: 964.2, diff: 0 },
-]
-
-export const shifts: Shift[] = [
-  { id: 's1', date: '2026-12-01', start: '06:00', end: '14:00', total: 8, hours: { normaali: 8 } },
-  { id: 's2', date: '2026-12-02', start: '14:00', end: '22:00', total: 8, hours: { normaali: 4, ilta: 4 } },
-  { id: 's3', date: '2026-12-03', start: '22:00', end: '06:00', total: 8, hours: { yo: 8 } },
-  { id: 's4', date: '2026-12-08', start: '06:00', end: '16:00', total: 10, hours: { normaali: 10 } },
-  { id: 's5', date: '2026-12-12', start: '18:00', end: '02:00', total: 8, hours: { ilta: 4, yo: 4, la: 2 }, note: 'Jatkuu lauantain puolelle' },
-  { id: 's6', date: '2026-12-13', start: '14:00', end: '22:00', total: 8, hours: { normaali: 4, la: 8, ilta: 4 } },
-  { id: 's7', date: '2026-12-14', start: '10:00', end: '20:00', total: 10, hours: { normaali: 8, su: 10, suIlta: 2 } },
 ]
 
 export const payslip: Payslip = {

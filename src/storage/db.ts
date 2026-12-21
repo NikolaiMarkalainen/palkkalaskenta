@@ -1,0 +1,49 @@
+// Paikallinen tietokanta (IndexedDB, Dexie). Kaikki tiedot pysyvät tällä laitteella.
+// Skeeman muutos: lisää uusi db.version(n) ja tarvittaessa .upgrade(): älä muuta vanhoja versioita.
+
+import { Dexie, type EntityTable } from 'dexie'
+import type { Profile } from '../lib/types'
+
+export interface StoredShift {
+  id: string
+  /** Vuoron alkupäivä YYYY-MM-DD */
+  date: string
+  /** HH:MM */
+  start: string
+  /** HH:MM; jos ≤ start, vuoro päättyy seuraavana päivänä */
+  end: string
+  note?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type FileKind = 'payslip' | 'shiftlist' | 'other'
+
+export interface StoredFile {
+  id: string
+  kind: FileKind
+  name: string
+  type: string
+  size: number
+  /** Palkanmaksujakso, johon tiedosto liittyy (esim. 2026-12-a) */
+  periodId?: string
+  addedAt: string
+  blob: Blob
+}
+
+export interface SettingRow {
+  key: 'profile'
+  value: Profile
+}
+
+export const db = new Dexie('palkkatarkistin') as Dexie & {
+  shifts: EntityTable<StoredShift, 'id'>
+  files: EntityTable<StoredFile, 'id'>
+  settings: EntityTable<SettingRow, 'key'>
+}
+
+db.version(1).stores({
+  shifts: 'id, date',
+  files: 'id, kind, periodId, addedAt',
+  settings: 'key',
+})

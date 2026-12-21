@@ -4,19 +4,33 @@
   import { checks, periods } from '../lib/mock'
   import { date, money, signed } from '../lib/format'
   import { go } from '../lib/router.svelte'
-  import { ui } from '../lib/state.svelte'
+  import ExampleBanner from '../components/ExampleBanner.svelte'
+  import { countsQuery } from '../storage'
+
+  const counts = countsQuery()
 
   const latest = periods.find((p) => p.status !== 'pending')!
   const upcoming = periods.find((p) => p.status === 'pending')
   const issues = checks.filter((c) => c.status === 'err' || c.status === 'warn')
 
-  function open(id: string) {
-    ui.periodId = id
+  function open(_id: string) {
     go('tarkistus')
   }
 </script>
 
 <div class="stack">
+  <Card>
+    <div class="spread">
+      <div>
+        <span class="subtle">Tallennettu tälle laitteelle</span>
+        <p class="mine num">{$counts?.shifts ?? 0} vuoroa · {$counts?.files ?? 0} tiedostoa</p>
+      </div>
+      <button class="btn" onclick={() => go('vuorot')}>Vuorot →</button>
+    </div>
+  </Card>
+
+  <ExampleBanner />
+
   <Card tone={latest.status === 'ok' ? 'ok' : latest.status === 'err' ? 'err' : 'warn'}>
     <div class="spread">
       <span class="subtle">Viimeisin tarkistus · maksu {date(latest.payDate)}</span>
@@ -82,6 +96,7 @@
 </div>
 
 <style>
+  .mine { font-weight: 700; font-size: 1.05rem; margin-top: 2px; }
   .hero { font-size: 2.3rem; font-weight: 750; margin: 10px 0 4px; letter-spacing: -0.02em; color: var(--ok); }
   .hero.neg { color: var(--err); }
   .compare {

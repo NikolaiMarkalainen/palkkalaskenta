@@ -1,10 +1,32 @@
-import { periods } from './mock'
+import { listPeriods, periodOf, todayIso, type Period } from '../core/periods'
+import { allShiftDates, defaultProfile, profileQuery } from '../storage'
+import type { Profile } from './types'
 
-/** Näkymien yhteinen tila: valittu palkanmaksujakso. */
-export const ui = $state({
-  periodId: '2026-12a',
+/** Tallennetuista tiedoista johdettu sovelluksen tila (päivittyy automaattisesti, kun tietokanta muuttuu). */
+export const app = $state({
+  profile: defaultProfile as Profile,
+  shiftDates: [] as string[],
+  ready: false,
 })
 
-export function selectedPeriod() {
-  return periods.find((p) => p.id === ui.periodId) ?? periods[0]
+profileQuery().subscribe((p) => {
+  app.profile = p
+  app.ready = true
+})
+allShiftDates().subscribe((d) => (app.shiftDates = d))
+
+/** Näkymien yhteinen valinta: palkanmaksujakso (tyhjä = kuluva jakso). */
+export const ui = $state({ periodId: '' })
+
+export function periods(): Period[] {
+  return listPeriods(app.shiftDates, app.profile.payRhythm, todayIso())
+}
+
+export function selectedPeriod(): Period {
+  const list = periods()
+  return list.find((p) => p.id === ui.periodId) ?? periodOf(todayIso(), app.profile.payRhythm)
+}
+
+export function selectPeriodOf(date: string) {
+  ui.periodId = periodOf(date, app.profile.payRhythm).id
 }

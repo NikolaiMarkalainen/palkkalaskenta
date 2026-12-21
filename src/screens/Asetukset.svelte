@@ -1,12 +1,91 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import Card from '../components/Card.svelte'
-  import { hourlyRate, profile } from '../lib/mock'
+  import { levelPay, TRAINING_BONUS_EUR_H } from '../core/rates'
+  import { todayIso } from '../core/periods'
   import { money } from '../lib/format'
+  import { app } from '../lib/state.svelte'
+  import type { Profile } from '../lib/types'
+  import {
+    clearAll,
+    countsQuery,
+    downloadBlob,
+    exportBackup,
+    importBackup,
+    requestPersistence,
+    saveProfile,
+    storageStatus,
+    type StorageStatus,
+  } from '../storage'
 
-  // Lomake näyttää rakenteen. Tallennus laitteelle (IndexedDB) tulee myöhemmin.
-  let p = $state({ ...profile })
+  // Lomake on paikallinen kopio; jokainen muutos tallennetaan heti laitteelle.
+  let p = $state<Profile>({ ...app.profile })
+  let loaded = false
+
+  $effect(() => {
+    // Kun tallennettu profiili latautuu tietokannasta ensimmäisen kerran, päivitä lomake.
+    if (app.ready && !loaded) {
+      loaded = true
+      p = { ...app.profile }
+    }
+  })
+
+  $effect(() => {
+    const snapshot = JSON.stringify(p)
+    if (!untrack(() => loaded)) return
+    saveProfile(JSON.parse(snapshot))
+  })
 
   const levels = ['I', 'II', 'III', 'IIIA', 'IV', 'IVA', 'V'] as const
+  const today = todayIso()
+  const pay = $derived(levelPay(p.region, p.level, p.step, today))
+  const hourly = $derived((pay?.h ?? 0) + (Number(p.personalPart) || 0))
+
+  // ---- Tiedot ----
+  const counts = countsQuery()
+  let status = $state<StorageStatus | undefined>()
+  let message = $state('')
+  let importInput: HTMLInputElement
+
+  const refreshStatus = async () => (status = await storageStatus())
+  refreshStatus()
+
+  async function persist() {
+    const ok = await requestPersistence()
+    await refreshStatus()
+    message = ok ? 'Pysyvä tallennus on käytössä.' : 'Selain ei myöntänyt pysyvää tallennusta. Asenna sovellus aloitusnäytölle ja ota varmuuskopioita.'
+  }
+
+  async function doExport() {
+    const blob = await exportBackup()
+    downloadBlob(blob, `palkkatarkistin-varmuuskopio-${todayIso()}.json`)
+    message = 'Varmuuskopio ladattu. Säilytä se turvallisessa paikassa: se sisältää palkkatietosi.'
+  }
+
+  async function doImport() {
+    const file = importInput.files?.[0]
+    importInput.value = ''
+    if (!file) return
+    if (!confirm('Varmuuskopion tuonti korvaa kaikki tämän laitteen nykyiset tiedot. Jatketaanko?')) return
+    try {
+      const r = await importBackup(file)
+      loaded = false
+      message = `Tuotu ${r.shifts} vuoroa ja ${r.files} tiedostoa.`
+    } catch (e) {
+      message = e instanceof Error ? e.message : 'Tuonti epäonnistui.'
+    }
+    refreshStatus()
+  }
+
+  async function doClear() {
+    if (!confirm('Poistetaanko KAIKKI vuorot, tiedostot ja asetukset tältä laitteelta? Tätä ei voi perua.')) return
+    await clearAll()
+    loaded = false
+    message = 'Kaikki tiedot poistettu.'
+    refreshStatus()
+  }
+
+  const mb = (n?: number) => (n === undefined ? '–' : `${(n / 1024 / 1024).toFixed(1).replace('.', ',')} Mt`)
 </script>
 
 <div class="stack">
@@ -38,7 +117,7 @@
         </label>
         <label class="field">
           <span>Palvelusaika</span>
-          <select bind:value={p.step}>
+          <select bind:value={p.step} disabled={p.level === 'I'}>
             <option value="perus">Alle 2 v</option>
             <option value="2v">2 v</option>
             <option value="7v">7 v</option>
@@ -60,8 +139,14 @@
       </label>
 
       <div class="rate">
-        <span class="subtle">TES:n mukainen tuntipalkka 1.9.2026 alkaen</span>
-        <strong class="num">{money(hourlyRate)}</strong>
+        <div>
+          <span class="subtle">Tuntipalkka tänään (TES § 25, § 35)</span>
+          {#if pay}<span class="subtle">Tasopalkka {money(pay.kk)}/kk</span>{/if}
+        </div>
+        <div class="right">
+          <strong class="num">{money(hourly)}</strong>
+          {#if p.trainingBonus}<span class="subtle num">+ {money(TRAINING_BONUS_EUR_H)} koulutuslisä</span>{/if}
+        </div>
       </div>
     </div>
   </Card>
@@ -75,6 +160,11 @@
           <label class={{ on: p.payRhythm === '2xkk' }}><input type="radio" bind:group={p.payRhythm} value="2xkk" />2 × kuussa</label>
           <label class={{ on: p.payRhythm === '1xkk' }}><input type="radio" bind:group={p.payRhythm} value="1xkk" />1 × kuussa</label>
         </div>
+        <span class="subtle">
+          {p.payRhythm === '2xkk'
+            ? '1.–15. maksetaan kuun lopussa, 16.–loppu seuraavan kuun 15. päivä.'
+            : 'Kuukausipalkka kuluvalta kuulta, lisät jaksolta 16.–15., maksu kuun lopussa.'}
+        </span>
       </fieldset>
       <label class="field">
         <span>Kolmiviikkoisjakson alkupäivä (maanantai)</span>
@@ -83,18 +173,34 @@
     </div>
   </Card>
 
-  <h2 class="section-title">Tiedot</h2>
+  <h2 class="section-title">Tiedot tällä laitteella</h2>
   <Card>
     <div class="stack">
-      <p class="muted">
-        Tiedot tallentuvat vain tämän laitteen selaimeen. Ota varmuuskopio säännöllisesti: selaimen tietojen
-        tyhjentäminen poistaa ne.
-      </p>
-      <div class="two">
-        <button class="btn">Vie varmuuskopio</button>
-        <button class="btn">Tuo varmuuskopio</button>
+      <div class="facts">
+        <div><span class="subtle">Vuoroja</span><strong class="num">{$counts?.shifts ?? 0}</strong></div>
+        <div><span class="subtle">Tiedostoja</span><strong class="num">{$counts?.files ?? 0}</strong></div>
+        <div><span class="subtle">Käytössä</span><strong class="num">{mb(status?.usage)}</strong></div>
       </div>
-      <button class="btn danger">Poista kaikki tiedot</button>
+
+      <div class={['persist', status?.persisted ? 'ok' : 'warn']}>
+        {#if !status?.supported}
+          Selain ei tue pysyvää tallennusta. Ota varmuuskopioita.
+        {:else if status.persisted}
+          ✓ Pysyvä tallennus käytössä: selain ei poista tietoja automaattisesti.
+        {:else}
+          <span>Selain voi poistaa tiedot, jos tila loppuu tai sovellusta ei käytetä pitkään aikaan.</span>
+          <button class="btn" onclick={persist}>Pyydä pysyvä tallennus</button>
+        {/if}
+      </div>
+
+      <div class="two">
+        <button class="btn" onclick={doExport}>Vie varmuuskopio</button>
+        <button class="btn" onclick={() => importInput.click()}>Tuo varmuuskopio</button>
+        <input bind:this={importInput} type="file" accept="application/json,.json" hidden onchange={doImport} />
+      </div>
+      <button class="btn danger" onclick={doClear}>Poista kaikki tiedot</button>
+
+      {#if message}<p class="msg" role="status">{message}</p>{/if}
     </div>
   </Card>
 
@@ -137,6 +243,7 @@
     border: 1px solid var(--line);
     background: var(--surface);
   }
+  select:disabled { opacity: 0.55; }
   .toggle { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; cursor: pointer; }
   .toggle input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--brand); }
   .toggle > span { display: flex; flex-direction: column; }
@@ -144,11 +251,20 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
     padding: 12px;
     border-radius: var(--radius-sm);
     background: var(--brand-soft);
   }
-  .rate strong { font-size: 1.2rem; }
+  .rate > div { display: flex; flex-direction: column; }
+  .rate .right { align-items: flex-end; }
+  .rate strong { font-size: 1.25rem; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .facts div { display: flex; flex-direction: column; padding: 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
+  .persist { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 0.88rem; }
+  .persist.ok { background: var(--ok-soft); color: var(--ok); }
+  .persist.warn { background: var(--warn-soft); color: var(--warn); }
   .danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, var(--line)); }
+  .msg { font-size: 0.88rem; padding: 8px 12px; border-radius: 8px; background: var(--info-soft); color: var(--info); }
   .about { text-align: center; padding: 4px 12px; }
 </style>

@@ -1,0 +1,229 @@
+// Tallennuskerroksen julkinen rajapinta. Näkymät ja laskentaydin käyttävät vain näitä funktioita.
+
+import { liveQuery } from 'dexie'
+import { db, type FileKind, type StoredFile, type StoredShift } from './db'
+import type { Profile } from '../lib/types'
+
+export type { StoredShift, StoredFile, FileKind }
+
+const now = () => new Date().toISOString()
+const newId = () => crypto.randomUUID()
+
+// ---------- Palkkaperusteet ----------
+
+export const defaultProfile: Profile = {
+  payType: 'tunti',
+  region: 'paakaupunkiseutu',
+  level: 'II',
+  step: 'perus',
+  personalPart: 0,
+  trainingBonus: false,
+  payRhythm: '2xkk',
+  periodAnchor: '2025-12-01',
+}
+
+export async function getProfile(): Promise<Profile> {
+  const row = await db.settings.get('profile')
+  return { ...defaultProfile, ...row?.value }
+}
+
+export async function saveProfile(profile: Profile): Promise<void> {
+  await db.settings.put({ key: 'profile', value: $plain(profile) })
+}
+
+export const profileQuery = () => liveQuery(getProfile)
+
+// ---------- Vuorot ----------
+
+export type ShiftInput = Pick<StoredShift, 'date' | 'start' | 'end' | 'note'>
+
+export async function addShift(input: ShiftInput): Promise<string> {
+  const id = newId()
+  await db.shifts.add({ ...clean(input), id, createdAt: now(), updatedAt: now() })
+  return id
+}
+
+export async function updateShift(id: string, input: ShiftInput): Promise<void> {
+  await db.shifts.update(id, { ...clean(input), updatedAt: now() })
+}
+
+export async function deleteShift(id: string): Promise<void> {
+  await db.shifts.delete(id)
+}
+
+/** Vuorot alkupäivän mukaan välillä [from, to] (molemmat mukaan lukien), aikajärjestyksessä. */
+export function shiftsBetween(from: string, to: string) {
+  return liveQuery(async () => {
+    const rows = await db.shifts.where('date').between(from, to, true, true).toArray()
+    return rows.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
+  })
+}
+
+export const allShiftDates = () =>
+  liveQuery(async () => (await db.shifts.orderBy('date').keys()) as string[])
+
+function clean(i: ShiftInput): ShiftInput {
+  const note = i.note?.trim()
+  return { date: i.date, start: i.start, end: i.end, ...(note ? { note } : {}) }
+}
+
+// ---------- Tiedostot (PDF:t) ----------
+
+export async function addFile(file: File, kind: FileKind, periodId?: string): Promise<string> {
+  const id = newId()
+  await db.files.add({
+    id,
+    kind,
+    name: file.name,
+    type: file.type || 'application/pdf',
+    size: file.size,
+    periodId,
+    addedAt: now(),
+    blob: file,
+  })
+  return id
+}
+
+export async function deleteFile(id: string): Promise<void> {
+  await db.files.delete(id)
+}
+
+export function filesFor(periodId: string, kind?: FileKind) {
+  return liveQuery(async () => {
+    const rows = await db.files.where('periodId').equals(periodId).toArray()
+    return rows.filter((f) => !kind || f.kind === kind).sort((a, b) => b.addedAt.localeCompare(a.addedAt))
+  })
+}
+
+export async function openFile(id: string): Promise<void> {
+  const f = await db.files.get(id)
+  if (!f) return
+  const url = URL.createObjectURL(f.blob)
+  window.open(url, '_blank', 'noopener')
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+// ---------- Selaimen tallennustila ----------
+
+export interface StorageStatus {
+  persisted: boolean
+  supported: boolean
+  usage?: number
+  quota?: number
+}
+
+export async function storageStatus(): Promise<StorageStatus> {
+  const s = navigator.storage
+  if (!s?.persisted) return { persisted: false, supported: false }
+  const [persisted, est] = await Promise.all([s.persisted(), s.estimate?.() ?? Promise.resolve(undefined)])
+  return { persisted, supported: true, usage: est?.usage, quota: est?.quota }
+}
+
+/** Pyytää selainta olemaan poistamatta tietoja automaattisesti. */
+export async function requestPersistence(): Promise<boolean> {
+  return (await navigator.storage?.persist?.()) ?? false
+}
+
+// ---------- Varmuuskopio ----------
+
+const BACKUP_FORMAT = 'palkkatarkistin-backup'
+const BACKUP_VERSION = 1
+
+interface BackupFile extends Omit<StoredFile, 'blob'> {
+  data: string // base64
+}
+
+interface Backup {
+  format: typeof BACKUP_FORMAT
+  version: number
+  exportedAt: string
+  profile: Profile
+  shifts: StoredShift[]
+  files: BackupFile[]
+}
+
+export async function exportBackup(): Promise<Blob> {
+  const [profile, shifts, files] = await Promise.all([getProfile(), db.shifts.toArray(), db.files.toArray()])
+  const backup: Backup = {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: now(),
+    profile,
+    shifts,
+    files: await Promise.all(
+      files.map(async ({ blob, ...meta }) => ({ ...meta, data: await blobToBase64(blob) })),
+    ),
+  }
+  return new Blob([JSON.stringify(backup)], { type: 'application/json' })
+}
+
+export interface ImportResult {
+  shifts: number
+  files: number
+}
+
+/** Korvaa kaikki nykyiset tiedot varmuuskopion sisällöllä. */
+export async function importBackup(file: File): Promise<ImportResult> {
+  let backup: Backup
+  try {
+    backup = JSON.parse(await file.text())
+  } catch {
+    throw new Error('Tiedosto ei ole kelvollinen varmuuskopio.')
+  }
+  if (backup?.format !== BACKUP_FORMAT || !Array.isArray(backup.shifts) || !Array.isArray(backup.files)) {
+    throw new Error('Tiedosto ei ole Palkkatarkistimen varmuuskopio.')
+  }
+  if (backup.version > BACKUP_VERSION) {
+    throw new Error('Varmuuskopio on tehty uudemmalla sovellusversiolla. Päivitä sovellus.')
+  }
+  const files: StoredFile[] = backup.files.map(({ data, ...meta }) => ({
+    ...meta,
+    blob: base64ToBlob(data, meta.type),
+  }))
+  await db.transaction('rw', db.shifts, db.files, db.settings, async () => {
+    await Promise.all([db.shifts.clear(), db.files.clear(), db.settings.clear()])
+    await db.shifts.bulkAdd(backup.shifts)
+    await db.files.bulkAdd(files)
+    await db.settings.put({ key: 'profile', value: { ...defaultProfile, ...backup.profile } })
+  })
+  return { shifts: backup.shifts.length, files: files.length }
+}
+
+export async function clearAll(): Promise<void> {
+  await db.transaction('rw', db.shifts, db.files, db.settings, async () => {
+    await Promise.all([db.shifts.clear(), db.files.clear(), db.settings.clear()])
+  })
+}
+
+export const countsQuery = () =>
+  liveQuery(async () => ({ shifts: await db.shifts.count(), files: await db.files.count() }))
+
+// ---------- Apurit ----------
+
+/** Svelten $state-proxy → tavallinen olio (IndexedDB ei osaa tallentaa proxyja). */
+function $plain<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v))
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(bin)
+}
+
+function base64ToBlob(b64: string, type: string): Blob {
+  const bin = atob(b64)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return new Blob([bytes], { type })
+}
+
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}

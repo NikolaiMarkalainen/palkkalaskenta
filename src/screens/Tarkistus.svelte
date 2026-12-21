@@ -2,11 +2,13 @@
   import Card from '../components/Card.svelte'
   import PeriodPicker from '../components/PeriodPicker.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
-  import { checks, payslip } from '../lib/mock'
+  import ExampleBanner from '../components/ExampleBanner.svelte'
+  import { checks, payslip, periods } from '../lib/mock'
   import { date, money, signed } from '../lib/format'
-  import { selectedPeriod } from '../lib/state.svelte'
 
-  const period = $derived(selectedPeriod())
+  // ESIMERKKI: vertailu tulee laskentaytimestä. Nyt näkymä käyttää keksittyä dataa.
+  let selected = $state(payslip.periodId)
+  const period = $derived(periods.find((p) => p.id === selected) ?? periods[0])
   const hasData = $derived(period.id === payslip.periodId)
   const order = { err: 0, warn: 1, pending: 2, ok: 3 }
   const sorted = [...checks].sort((a, b) => order[a.status] - order[b.status])
@@ -20,7 +22,8 @@
 </script>
 
 <div class="stack">
-  <PeriodPicker />
+  <ExampleBanner />
+  <PeriodPicker items={periods} {selected} onselect={(id) => (selected = id)} />
 
   {#if hasData}
     <Card>
