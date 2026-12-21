@@ -43,6 +43,8 @@ jobs:
 
   deploy:
     needs: build
+    # Pages-ympäristö sallii vain main-haaran; tagin julkaisu ei deployaa uudelleen
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write
