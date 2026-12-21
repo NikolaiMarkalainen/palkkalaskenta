@@ -321,6 +321,16 @@ export async function clearAll(): Promise<void> {
   })
 }
 
+/** Poistaa kaikki vuorot ja vuorotulosteet. Laskelmat, muut tiedostot ja asetukset säilyvät. */
+export async function clearShifts(): Promise<{ shifts: number; files: number }> {
+  return db.transaction('rw', [db.shifts, db.files], async () => {
+    const shifts = await db.shifts.count()
+    const files = await db.files.where('kind').equals('shiftlist').delete()
+    await db.shifts.clear()
+    return { shifts, files }
+  })
+}
+
 export const countsQuery = () =>
   liveQuery(async () => ({ shifts: await db.shifts.count(), files: await db.files.count(), payslips: await db.payslips.count() }))
 

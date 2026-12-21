@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { ParsedPayslip } from '../core/import/payslip'
 import { db } from './db'
 import {
-  addShift, clearAll, defaultProfile, deletePayslip, deleteShift, exportBackup, getPayslip, getProfile,
-  getShiftsBetween, importBackup, importShifts, saveProfile, savePayslip, updateShift,
+  addShift, clearAll, clearShifts, defaultProfile, deletePayslip, deleteShift, exportBackup, getPayslip, getProfile,
+  addFile, getShiftsBetween, importBackup, importShifts, saveProfile, savePayslip, updateShift,
 } from './index'
 
 const slip = (payDate: string, gross = 100): ParsedPayslip => ({
@@ -158,5 +158,20 @@ describe('laskelmien uudelleenluku', async () => {
     await db.payslips.update(p.id, { parserVersion: 1 })
     expect(await refreshPayslips()).toBe(0)
     expect((await db.payslips.get(p.id))?.parsed.gross).toBe(123)
+  })
+})
+
+describe('kaikkien vuorojen poisto', () => {
+  it('poistaa vuorot ja vuorotulosteet, laskelmat ja asetukset säilyvät', async () => {
+    await addShift({ date: '2027-03-02', start: '08:00', end: '16:00' })
+    await addShift({ date: '2027-03-03', start: '08:00', end: '16:00' })
+    await addFile(pdf('velho.pdf'), 'shiftlist', '2027-03-a')
+    await savePayslip(slip('2027-03-15'), pdf('l.pdf'))
+    await saveProfile({ ...defaultProfile, kta: 20 })
+    expect(await clearShifts()).toEqual({ shifts: 2, files: 1 })
+    expect(await db.shifts.count()).toBe(0)
+    expect(await db.payslips.count()).toBe(1)
+    expect((await db.files.toArray()).map((f) => f.kind)).toEqual(['payslip'])
+    expect((await getProfile()).kta).toBe(20)
   })
 })

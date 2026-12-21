@@ -8,6 +8,7 @@
   import type { Profile } from '../lib/types'
   import {
     clearAll,
+    clearShifts,
     countsQuery,
     payslipsQuery,
     downloadBlob,
@@ -86,6 +87,13 @@
     } catch (e) {
       message = e instanceof Error ? e.message : 'Tuonti epäonnistui.'
     }
+    refreshStatus()
+  }
+
+  async function doClearShifts() {
+    if (!confirm('Poistetaanko kaikki vuorot ja tuodut vuorotulosteet tältä laitteelta? Laskelmat ja asetukset säilyvät. Tätä ei voi perua.')) return
+    const r = await clearShifts()
+    message = `Poistettu ${r.shifts} vuoroa ja ${r.files} vuorotulostetta.`
     refreshStatus()
   }
 
@@ -322,7 +330,10 @@
         <button class="btn" onclick={() => importInput.click()}>Tuo varmuuskopio</button>
         <input bind:this={importInput} type="file" accept="application/json,.json" hidden onchange={doImport} />
       </div>
-      <button class="btn danger" onclick={doClear}>Poista kaikki tiedot</button>
+      <div class="two">
+        <button class="btn danger" onclick={doClearShifts}>Poista kaikki vuorot</button>
+        <button class="btn danger" onclick={doClear}>Poista kaikki tiedot</button>
+      </div>
 
       {#if message}<p class="msg" role="status">{message}</p>{/if}
     </div>
