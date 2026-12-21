@@ -80,6 +80,11 @@
     selectedDate = d
     if (d.slice(0, 7) !== month) month = d.slice(0, 7)
   }
+  /** Edellinen/seuraava palkanmaksujakso: valitaan jakson ensimmäinen vuoropäivä tai alkupäivä */
+  function movePeriod(n: number) {
+    const target = periodOf(n < 0 ? shift(period.start, -1) : shift(period.end, 1), app.profile.payRhythm)
+    selectDay(target.start)
+  }
   function goToday() {
     selectDay(today)
   }
@@ -106,15 +111,15 @@
     editing = undefined
   }
 
-  let importFile = $state<File | undefined>()
+  let importFiles = $state<File[]>([])
   let importInput: HTMLInputElement
   function pickImport() {
-    const f = importInput.files?.[0]
+    const f = Array.from(importInput.files ?? [])
     importInput.value = ''
-    if (f) importFile = f
+    if (f.length) importFiles = f
   }
   function imported(first?: string) {
-    importFile = undefined
+    importFiles = []
     if (first) selectDay(first)
   }
 </script>
@@ -123,10 +128,10 @@
   <div class="toolbar">
     <button class="btn primary" onclick={() => importInput.click()}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
-      Tuo vuorotuloste
+      Tuo vuorotulosteita
     </button>
     <button class="btn" onclick={() => (editing = null)}>＋ Lisää vuoro</button>
-    <input bind:this={importInput} type="file" accept="application/pdf,.pdf" hidden onchange={pickImport} />
+    <input bind:this={importInput} type="file" accept="application/pdf,.pdf" multiple hidden onchange={pickImport} />
   </div>
 
   <div class="seg" role="tablist" aria-label="Näkymä">
@@ -193,11 +198,16 @@
   {/if}
 
   <Card>
-    <div class="spread">
-      <div>
-        <span class="subtle">Jakso {date(period.start)} – {date(period.end)} · maksu {date(period.payDate)}</span>
-        <p class="big num">{hm(total)} h</p>
+    <div class="periodbar">
+      <button class="nav" aria-label="Edellinen jakso" onclick={() => movePeriod(-1)}>‹</button>
+      <div class="ptitle">
+        <strong class="num">{date(period.start)} – {date(period.end)}</strong>
+        <span class="subtle">Palkanmaksujakso · maksu {date(period.payDate)}</span>
       </div>
+      <button class="nav" aria-label="Seuraava jakso" onclick={() => movePeriod(1)}>›</button>
+    </div>
+    <div class="spread">
+      <p class="big num">{hm(total)} h</p>
       <span class="subtle count">{rows.length} {rows.length === 1 ? 'vuoro' : 'vuoroa'}</span>
     </div>
     <div class="grid">
@@ -281,8 +291,8 @@
   <ShiftSheet shift={editing ?? undefined} {defaults} onsave={save} ondelete={editing ? remove : undefined} onclose={() => (editing = undefined)} />
 {/if}
 
-{#if importFile}
-  <ImportSheet file={importFile} ondone={imported} onclose={() => (importFile = undefined)} />
+{#if importFiles.length}
+  <ImportSheet files={importFiles} ondone={imported} onclose={() => (importFiles = [])} />
 {/if}
 
 <style>
@@ -324,6 +334,8 @@
   .holname.erla { color: var(--c-erla); }
   .none { padding: 4px 0; }
 
+  .periodbar { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .ptitle { display: flex; flex-direction: column; align-items: center; text-align: center; }
   .big { font-size: 1.8rem; font-weight: 750; }
   .count { white-space: nowrap; align-self: flex-start; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 12px; }

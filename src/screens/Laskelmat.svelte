@@ -1,6 +1,7 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
-  import { NotPayslipError, parsePayslip } from '../core/import/payslip'
+  import { dedupeByPayDate } from '../core/import/batch'
+  import { NotPayslipError, parsePayslip, type ParsedPayslip } from '../core/import/payslip'
   import { pdfTextItems } from '../core/import/pdfText'
   import { periodOf } from '../core/periods'
   import { date, money } from '../lib/format'
@@ -11,29 +12,64 @@
   const slips = payslipsQuery()
   let input: HTMLInputElement
   let busy = $state(false)
-  let message = $state<{ tone: 'ok' | 'err'; text: string } | undefined>()
+  let progress = $state('')
+  interface Result {
+    name: string
+    ok: boolean
+    text: string
+  }
+  let results = $state<Result[]>([])
 
   async function pick() {
-    const file = input.files?.[0]
+    const files = Array.from(input.files ?? [])
     input.value = ''
-    if (!file) return
+    if (!files.length) return
     busy = true
-    message = undefined
-    try {
-      const parsed = parsePayslip(await pdfTextItems(await file.arrayBuffer()))
-      const work = parsed.workPeriod?.start ?? parsed.payDate
-      const id = await savePayslip(parsed, file, periodOf(work, app.profile.payRhythm).id)
-      requestPersistence()
-      message = { tone: 'ok', text: `Laskelma ${date(parsed.payDate)} luettu: ${parsed.lines.length} erää, brutto ${money(parsed.gross)}.` }
-      ui.payslipId = id
-      go('tarkistus')
-    } catch (e) {
-      message = {
-        tone: 'err',
-        text: e instanceof NotPayslipError ? e.message : `PDF:n lukeminen epäonnistui: ${e instanceof Error ? e.message : e}`,
+    results = []
+
+    // 1) Luetaan kaikki; virheellinen tiedosto ei estä muita
+    const parsed: { file: File; payDate: string; slip: ParsedPayslip }[] = []
+    const out: Result[] = []
+    for (const [i, file] of files.entries()) {
+      progress = `Luetaan ${i + 1}/${files.length}: ${file.name}`
+      try {
+        const slip = parsePayslip(await pdfTextItems(await file.arrayBuffer()))
+        parsed.push({ file, payDate: slip.payDate, slip })
+      } catch (e) {
+        out.push({
+          name: file.name,
+          ok: false,
+          text: e instanceof NotPayslipError ? e.message : `Lukeminen epäonnistui: ${e instanceof Error ? e.message : e}`,
+        })
       }
-    } finally {
-      busy = false
+    }
+
+    // 2) Sama maksupäivä useaan kertaan → viimeinen valittu
+    const { keep, dropped } = dedupeByPayDate(parsed)
+    for (const d of dropped) out.push({ name: d.file.name, ok: false, text: `Ohitettu: sama maksupäivä ${date(d.payDate)} kuin toisessa valitussa tiedostossa.` })
+
+    // 3) Tallennetaan
+    let lastId = ''
+    for (const [i, { file, slip }] of keep.entries()) {
+      progress = `Tallennetaan ${i + 1}/${keep.length}`
+      const work = slip.workPeriod?.start ?? slip.payDate
+      const replaced = ($slips ?? []).some((x) => x.payDate === slip.payDate)
+      lastId = await savePayslip(slip, file, periodOf(work, app.profile.payRhythm).id)
+      out.push({
+        name: file.name,
+        ok: true,
+        text: `Maksu ${date(slip.payDate)}: ${slip.lines.length} erää, brutto ${money(slip.gross)}${replaced ? ' (korvasi aiemman)' : ''}`,
+      })
+    }
+    if (keep.length) requestPersistence()
+
+    results = out.sort((a, b) => Number(a.ok) - Number(b.ok))
+    busy = false
+    progress = ''
+    // Yksi onnistunut laskelma → suoraan tarkistukseen
+    if (files.length === 1 && lastId) {
+      ui.payslipId = lastId
+      go('tarkistus')
     }
   }
 
@@ -52,17 +88,26 @@
   <Card>
     <div class="stack">
       <div>
-        <h2>Tuo palkkalaskelma</h2>
+        <h2>Tuo palkkalaskelmia</h2>
         <p class="muted">
-          Valitse laskelman PDF. Sovellus lukee palkkaerät (tunnit, lisät, ylityön ja vähennykset) ja vertaa niitä
+          Valitse yksi tai useampi laskelma-PDF kerralla. Sovellus lukee palkkaerät (tunnit, lisät, ylityön ja vähennykset) ja vertaa niitä
           vuoroista laskettuun palkkaan. Nimeä, henkilötunnusta tai osoitetta ei tallenneta erikseen.
         </p>
       </div>
       <button class="btn primary block" disabled={busy} onclick={() => input.click()}>
-        {busy ? 'Luetaan…' : 'Valitse laskelma (PDF)'}
+        {busy ? progress || 'Luetaan…' : 'Valitse laskelmat (PDF)'}
       </button>
-      <input bind:this={input} type="file" accept="application/pdf,.pdf" hidden onchange={pick} />
-      {#if message}<p class={['msg', message.tone]} role="status">{message.text}</p>{/if}
+      <input bind:this={input} type="file" accept="application/pdf,.pdf" multiple hidden onchange={pick} />
+      {#if results.length}
+        <ul class="results" role="status">
+          {#each results as r, i (i)}
+            <li class={r.ok ? 'ok' : 'err'}>
+              <span aria-hidden="true">{r.ok ? '✓' : '✕'}</span>
+              <span><strong>{r.name}</strong><span class="subtle">{r.text}</span></span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </div>
   </Card>
 
@@ -98,9 +143,13 @@
 </div>
 
 <style>
-  .msg { font-size: 0.9rem; padding: 10px 12px; border-radius: var(--radius-sm); }
-  .msg.ok { background: var(--ok-soft); color: var(--ok); }
-  .msg.err { background: var(--err-soft); color: var(--err); }
+  .results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .results li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm); font-size: 0.88rem; }
+  .results li > span:last-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+  .results li.ok { background: var(--ok-soft); }
+  .results li.ok > span:first-child { color: var(--ok); font-weight: 800; }
+  .results li.err { background: var(--err-soft); }
+  .results li.err > span:first-child { color: var(--err); font-weight: 800; }
   .list { list-style: none; margin: 0; padding: 0; }
   .list li + li { border-top: 1px solid var(--line); }
   .main {

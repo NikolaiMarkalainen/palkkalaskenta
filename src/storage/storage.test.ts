@@ -51,7 +51,7 @@ describe('vuorot', () => {
     await importShifts({
       add: [{ date: '2027-03-05', start: '14:30', end: '00:20', code: '9HNI' }, { date: '2027-03-06', start: '14:30', end: '00:20', code: '9HNI' }],
       remove: [old],
-      file: { file: pdf('vuorot.pdf'), periodId: '2027-03-a' },
+      files: [{ file: pdf('vuorot.pdf'), periodId: '2027-03-a' }],
     })
     const rows = await getShiftsBetween('2027-03-01', '2027-03-31')
     expect(rows.map((r) => [r.date, r.start, r.code, r.source])).toEqual([

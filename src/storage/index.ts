@@ -70,19 +70,19 @@ export interface ShiftImport {
   add: (ShiftInput & { code?: string })[]
   /** Korvattavien (päällekkäisten) vuorojen id:t */
   remove: string[]
-  /** Tallennetaan tuotu PDF jakson tiedostoksi */
-  file?: { file: File; periodId: string }
+  /** Tallennetaan tuodut PDF:t jakson tiedostoiksi */
+  files?: { file: File; periodId: string }[]
 }
 
 /** Tallentaa tuonnin yhtenä transaktiona: joko kaikki tai ei mitään. */
-export async function importShifts({ add, remove, file }: ShiftImport): Promise<void> {
+export async function importShifts({ add, remove, files = [] }: ShiftImport): Promise<void> {
   const t = now()
   await db.transaction('rw', db.shifts, db.files, async () => {
     await db.shifts.bulkDelete(remove)
     await db.shifts.bulkAdd(
       add.map((s) => ({ ...clean(s), ...(s.code ? { code: s.code } : {}), source: 'velho' as const, id: newId(), createdAt: t, updatedAt: t })),
     )
-    if (file) await addFile(file.file, 'shiftlist', file.periodId)
+    for (const f of files) await addFile(f.file, 'shiftlist', f.periodId)
   })
 }
 
