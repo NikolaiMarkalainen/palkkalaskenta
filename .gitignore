@@ -1,0 +1,13 @@
+# Henkilökohtaiset palkkalaskelmat ja työnantajan sisäiset dokumentit: ei versionhallintaan
+payslips/*
+!payslips/.gitkeep
+docs/private/
+
+# PDF:t pidetään paikallisesti (TES:n tekstiversio on repossa)
+*.pdf
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
