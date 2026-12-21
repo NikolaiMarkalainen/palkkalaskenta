@@ -1,5 +1,6 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
+  import PayslipPicker, { type PickerItem } from '../components/PayslipPicker.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
   import { checkPay } from '../core/check'
   import type { CheckGroup } from '../core/compare'
@@ -36,20 +37,26 @@
   const order = { err: 0, warn: 1, ok: 2 }
   const inGroup = (g: CheckGroup) => (cmp?.checks ?? []).filter((c) => c.group === g).sort((a, b) => order[a.status] - order[b.status])
 
+  // Valitsimen tilat: kunkin laskelman vertailu kaikilla tallennetuilla vuoroilla
+  const allShifts = shiftsBetween('0000-01-01', '9999-12-31')
+  const pickerItems = $derived<PickerItem[]>(
+    ($slips ?? []).map((s) => {
+      const c = checkPay(s.payDate, app.profile, $allShifts ?? [], s.parsed).comparison
+      const has = !!c && c.expectedGross > 0
+      return {
+        id: s.id, payDate: s.payDate, work: s.parsed.workPeriod, gross: s.parsed.gross,
+        status: has ? c!.status : 'pending', issues: has ? c!.counts.warn + c!.counts.err : 0,
+      }
+    }),
+  )
+
   let open = $state<string | null>(null)
   const range = (r: { start: string; end: string }) => `${date(r.start)} – ${date(r.end)}`
 </script>
 
 <div class="stack">
   {#if $slips?.length}
-    <label class="field picker">
-      <span class="subtle">Laskelma</span>
-      <select value={slip?.id} onchange={(e) => (ui.payslipId = e.currentTarget.value)}>
-        {#each $slips as s (s.id)}
-          <option value={s.id}>Maksu {date(s.payDate)}{s.parsed.workPeriod ? ` · työaika ${range(s.parsed.workPeriod)}` : ''}</option>
-        {/each}
-      </select>
-    </label>
+    <PayslipPicker items={pickerItems} selected={slip?.id} onselect={(id) => (ui.payslipId = id)} />
   {/if}
 
   {#if result.error}
@@ -170,7 +177,6 @@
 </div>
 
 <style>
-  .picker select { width: 100%; }
   .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .summary div { display: flex; flex-direction: column; }
   .summary strong { font-size: 1.05rem; }

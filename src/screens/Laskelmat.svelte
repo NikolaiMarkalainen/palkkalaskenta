@@ -1,5 +1,7 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
+  import StatusBadge from '../components/StatusBadge.svelte'
+  import { checkPay } from '../core/check'
   import { dedupeByPayDate } from '../core/import/batch'
   import { NotPayslipError, parsePayslip, type ParsedPayslip } from '../core/import/payslip'
   import { pdfTextItems } from '../core/import/pdfText'
@@ -7,9 +9,36 @@
   import { date, money } from '../lib/format'
   import { go } from '../lib/router.svelte'
   import { app, ui } from '../lib/state.svelte'
-  import { deletePayslip, openFile, payslipsQuery, requestPersistence, savePayslip } from '../storage'
+  import { deletePayslip, openFile, payslipsQuery, requestPersistence, savePayslip, shiftsBetween } from '../storage'
 
   const slips = payslipsQuery()
+  const allShifts = shiftsBetween('0000-01-01', '9999-12-31')
+
+  // Jokaiselle laskelmalle tarkistuksen tila (sama laskenta kuin Tarkistus-näkymässä)
+  const rows = $derived(
+    ($slips ?? []).map((s) => {
+      const c = checkPay(s.payDate, app.profile, $allShifts ?? [], s.parsed).comparison
+      const hasShifts = !!c && c.expectedGross > 0
+      return { s, c, hasShifts }
+    }),
+  )
+  const years = $derived([...new Set(rows.map((r) => r.s.payDate.slice(0, 4)))].sort().reverse())
+  const yearTotals = (y: string) => {
+    const list = rows.filter((r) => r.s.payDate.startsWith(y))
+    return { gross: list.reduce((a, r) => a + r.s.parsed.gross, 0), net: list.reduce((a, r) => a + r.s.parsed.net, 0), n: list.length }
+  }
+  const MONTHS = ['tammi', 'helmi', 'maalis', 'huhti', 'touko', 'kesä', 'heinä', 'elo', 'syys', 'loka', 'marras', 'joulu']
+  const dayOf = (iso: string) => Number(iso.slice(8, 10))
+  const monOf = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1]
+  const short = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`
+
+  let dragging = $state(false)
+  function drop(e: DragEvent) {
+    e.preventDefault()
+    dragging = false
+    const files = Array.from(e.dataTransfer?.files ?? []).filter((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))
+    if (files.length) handle(files)
+  }
   let input: HTMLInputElement
   let busy = $state(false)
   let progress = $state('')
@@ -23,7 +52,11 @@
   async function pick() {
     const files = Array.from(input.files ?? [])
     input.value = ''
-    if (!files.length) return
+    if (files.length) await handle(files)
+  }
+
+  async function handle(files: File[]) {
+    if (busy) return
     busy = true
     results = []
 
@@ -85,88 +118,210 @@
 </script>
 
 <div class="stack">
-  <Card>
-    <div class="stack">
-      <div>
-        <h2>Tuo palkkalaskelmia</h2>
-        <p class="muted">
-          Valitse yksi tai useampi laskelma-PDF kerralla. Sovellus lukee palkkaerät (tunnit, lisät, ylityön ja vähennykset) ja vertaa niitä
-          vuoroista laskettuun palkkaan. Nimeä, henkilötunnusta tai osoitetta ei tallenneta erikseen.
-        </p>
-      </div>
-      <button class="btn primary block" disabled={busy} onclick={() => input.click()}>
-        {busy ? progress || 'Luetaan…' : 'Valitse laskelmat (PDF)'}
-      </button>
-      <input bind:this={input} type="file" accept="application/pdf,.pdf" multiple hidden onchange={pick} />
-      {#if results.length}
-        <ul class="results" role="status">
-          {#each results as r, i (i)}
-            <li class={r.ok ? 'ok' : 'err'}>
-              <span aria-hidden="true">{r.ok ? '✓' : '✕'}</span>
-              <span><strong>{r.name}</strong><span class="subtle">{r.text}</span></span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </div>
-  </Card>
-
-  <h2 class="section-title">Tallennetut laskelmat</h2>
-  {#if $slips?.length}
-    <Card pad={false}>
-      <ul class="list">
-        {#each $slips as s (s.id)}
-          <li>
-            <button class="main" onclick={() => open(s.id)}>
-              <div>
-                <strong>Maksu {date(s.payDate)}</strong>
-                {#if s.parsed.workPeriod}
-                  <span class="subtle">Työaika {date(s.parsed.workPeriod.start)} – {date(s.parsed.workPeriod.end)}</span>
-                {/if}
-              </div>
-              <div class="right">
-                <strong class="num">{money(s.parsed.gross)}</strong>
-                <span class="subtle num">netto {money(s.parsed.net)}</span>
-              </div>
-            </button>
-            <div class="actions">
-              {#if s.fileId}<button class="link" onclick={() => openFile(s.fileId!)}>Avaa PDF</button>{/if}
-              <button class="link danger" onclick={() => remove(s.id, s.payDate)}>Poista</button>
-            </div>
+  <Card pad={false}>
+    <button
+      class={['drop', { dragging, busy }]}
+      disabled={busy}
+      onclick={() => input.click()}
+      ondragover={(e) => { e.preventDefault(); dragging = true }}
+      ondragleave={() => (dragging = false)}
+      ondrop={drop}
+    >
+      <span class="dropicon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7zM14 3v5h5M13 18v-6M10 15l3-3 3 3" /></svg>
+      </span>
+      <span class="droptext">
+        <strong>{busy ? progress || 'Luetaan…' : 'Tuo palkkalaskelmia'}</strong>
+        <span class="subtle">{busy ? 'Hetki…' : 'Valitse tai pudota yksi tai useampi PDF'}</span>
+      </span>
+      {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+    </button>
+    <p class="privacy subtle">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg>
+      Luetaan vain tällä laitteella. Nimeä, henkilötunnusta tai osoitetta ei tallenneta erikseen.
+    </p>
+    <input bind:this={input} type="file" accept="application/pdf,.pdf" multiple hidden onchange={pick} />
+    {#if results.length}
+      <ul class="results" role="status">
+        {#each results as r, i (i)}
+          <li class={r.ok ? 'ok' : 'err'}>
+            <span class="ico" aria-hidden="true">{r.ok ? '✓' : '✕'}</span>
+            <span class="rt"><strong>{r.name}</strong><span class="subtle">{r.text}</span></span>
           </li>
         {/each}
       </ul>
-    </Card>
+    {/if}
+  </Card>
+
+  {#if rows.length}
+    {#each years as y (y)}
+      <div class="yearhead">
+        <h2 class="section-title">{y}</h2>
+        <span class="subtle num">{yearTotals(y).n} kpl · brutto {money(yearTotals(y).gross)}</span>
+      </div>
+      <Card pad={false}>
+        <ul class="list">
+          {#each rows.filter((r) => r.s.payDate.startsWith(y)) as { s, c, hasShifts } (s.id)}
+            <li>
+              <button class="main" onclick={() => open(s.id)}>
+                <span class="datetile" aria-hidden="true">
+                  <span class="d num">{dayOf(s.payDate)}</span>
+                  <span class="m">{monOf(s.payDate)}</span>
+                </span>
+                <span class="info">
+                  <strong>Maksu {date(s.payDate)}</strong>
+                  {#if s.parsed.workPeriod}
+                    <span class="subtle">Työaika {short(s.parsed.workPeriod.start)}–{short(s.parsed.workPeriod.end)}</span>
+                  {/if}
+                  <span class="badge">
+                    {#if c && hasShifts}
+                      <StatusBadge status={c.status} label={c.status === 'ok' ? 'Kunnossa' : `${c.counts.warn + c.counts.err} huomiota`} />
+                    {:else}
+                      <StatusBadge status="pending" label="Ei vuoroja vertailuun" />
+                    {/if}
+                  </span>
+                </span>
+                <span class="sums">
+                  <strong class="num">{money(s.parsed.gross)}</strong>
+                  <span class="subtle num">netto {money(s.parsed.net)}</span>
+                </span>
+                <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+              </button>
+              <div class="actions">
+                {#if s.fileId}
+                  <button class="iconbtn" onclick={() => openFile(s.fileId!)}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5" /></svg>PDF
+                  </button>
+                {/if}
+                <button class="iconbtn danger" onclick={() => remove(s.id, s.payDate)} aria-label="Poista laskelma {date(s.payDate)}">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg>Poista
+                </button>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </Card>
+    {/each}
   {:else}
-    <Card><p class="muted">Ei vielä laskelmia. Tuo ensimmäinen yllä.</p></Card>
+    <Card>
+      <div class="empty">
+        <strong>Ei vielä laskelmia</strong>
+        <span class="subtle">Tuo ensimmäinen laskelma yllä. Sovellus lukee palkkaerät ja vertaa niitä vuoroista laskettuun palkkaan.</span>
+      </div>
+    </Card>
   {/if}
 </div>
 
 <style>
-  .results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .results li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm); font-size: 0.88rem; }
-  .results li > span:last-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+  svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .drop {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: calc(100% - 24px);
+    margin: 12px 12px 0;
+    padding: 18px 16px;
+    border: 2px dashed color-mix(in srgb, var(--brand) 45%, var(--line));
+    border-radius: var(--radius);
+    background: var(--brand-soft);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  }
+  .drop:hover, .drop.dragging { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 14%, var(--surface)); }
+  .drop:active { transform: scale(0.99); }
+  .drop.busy { cursor: progress; }
+  .dropicon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: var(--brand);
+    color: var(--surface);
+  }
+  .dropicon svg { width: 24px; height: 24px; }
+  .droptext { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .droptext strong { font-size: 1.02rem; }
+  .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--brand); animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .privacy { display: flex; align-items: center; gap: 6px; padding: 10px 16px 14px; font-size: 0.78rem; }
+  .privacy svg { width: 14px; height: 14px; flex: none; }
+
+  .results { list-style: none; margin: 0; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .results li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; padding: 9px 11px; border-radius: var(--radius-sm); font-size: 0.86rem; }
+  .results .ico { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 0.72rem; font-weight: 800; color: var(--surface); }
+  .results .rt { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
   .results li.ok { background: var(--ok-soft); }
-  .results li.ok > span:first-child { color: var(--ok); font-weight: 800; }
+  .results li.ok .ico { background: var(--ok); }
   .results li.err { background: var(--err-soft); }
-  .results li.err > span:first-child { color: var(--err); font-weight: 800; }
+  .results li.err .ico { background: var(--err); }
+
+  .yearhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 4px; }
+  .yearhead .subtle { font-size: 0.78rem; }
+
   .list { list-style: none; margin: 0; padding: 0; }
   .list li + li { border-top: 1px solid var(--line); }
   .main {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto 16px;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     width: 100%;
-    padding: 14px 16px 6px;
+    padding: 14px 14px 8px;
     border: 0;
     background: none;
     text-align: left;
     cursor: pointer;
   }
-  .main > div { display: flex; flex-direction: column; gap: 2px; }
-  .right { align-items: flex-end; }
-  .actions { display: flex; gap: 16px; padding: 0 16px 12px; }
-  .link { border: 0; background: none; padding: 0; font-size: 0.85rem; font-weight: 650; color: var(--brand); cursor: pointer; }
-  .link.danger { color: var(--err); }
+  .main:hover { background: var(--surface-2); }
+  .datetile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 52px;
+    border-radius: 11px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    line-height: 1;
+  }
+  .datetile .d { font-size: 1.3rem; font-weight: 800; }
+  .datetile .m { margin-top: 3px; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); }
+  .info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .info strong { font-size: 0.98rem; }
+  .badge { margin-top: 4px; }
+  .sums { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .sums strong { font-size: 1.05rem; }
+  .chev { width: 16px; height: 16px; color: var(--ink-3); }
+
+  .actions { display: flex; gap: 6px; padding: 0 14px 12px 74px; }
+  .iconbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 0.78rem;
+    font-weight: 650;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .iconbtn svg { width: 14px; height: 14px; }
+  .iconbtn:hover { border-color: var(--brand); color: var(--brand); }
+  .iconbtn.danger:hover { border-color: var(--err); color: var(--err); }
+
+  .empty { display: flex; flex-direction: column; gap: 4px; text-align: center; padding: 12px 4px; }
+
+  @media (max-width: 420px) {
+    .main { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .chev { display: none; }
+    .actions { padding-left: 74px; }
+  }
 </style>
