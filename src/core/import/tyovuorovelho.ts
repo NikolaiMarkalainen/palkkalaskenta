@@ -6,7 +6,13 @@
 //  - sarakeotsikot: pvm | Suunnitellut | Toteutuneet | Yht | Ilta | Yö | La | Su | Su Ilta | Su Yö | ErLa (| ErLa Ilta | ErLa Yö sivulla 2)
 //  - päivärivit "la 19.12." ja aikavälit "00:00-00:20*9HNI"; saman päivän lisäosat seuraavilla riveillä ilman päivää
 //  - keskiyön ylittävä vuoro on pilkottu: "14:30-24:00" päivälle D ja "00:00-00:20" päivälle D+1
-//  - "00:00-00:00*TH" = nollan mittainen merkintä (ei työvuoro)
+//  - "00:00-00:00*TH" = nollan mittainen merkintä (ei työvuoro, esim. peruttu päivä)
+//  - "@16:00-24:00*LISÄ": @ = käsin muutettu/lisätty merkintä (esim. lisätilaus)
+//  - "04:55-14:30S*2KPA": kirjain ajan perässä = poissaolo (S = sairaus; ei vuorolisiä, lasketaan työaikaan)
+//  - VAIN Toteutuneet-sarake on maksun peruste: suunniteltu vuoro ilman toteutunutta ei ole tehty työtä
+//    (tulevat päivät on esitäytetty Toteutuneet-sarakkeeseen)
+//  - sarake "50%": jaksoylityö (3 vk > 120 h), merkitty jakson viimeisen viikon riville "vk NN"
+//  - sarake "Hälytys aika": hälytystyön korvaustunnit päivälle
 //  - rivi "Maksuun": tuntisummat desimaaleina, joihin tuontia verrataan
 
 import type { HourCategory } from '../../lib/types'
@@ -25,6 +31,16 @@ export interface ImportedShift {
   /** Työvuorokoodi, esim. 9HNI */
   code: string
   source: 'toteutunut' | 'suunniteltu'
+  /** Poissaolokirjain ajan perässä, esim. "S" (sairaus) */
+  absence?: string
+  /** Merkintä alkoi @-merkillä (käsin muutettu / lisätilaus) */
+  marked?: boolean
+}
+
+export interface DatedHours {
+  /** Päivä, jonka riville (tai jonka jälkeiselle vk-riville) arvo on merkitty */
+  date: string
+  hours: number
 }
 
 export type TotalKey = 'total' | HourCategory
@@ -36,6 +52,15 @@ export interface VelhoImport {
   totals: Partial<Record<TotalKey, number>>
   /** Ohitetut merkinnät, esim. nollan mittaiset koodit */
   skipped: { date: string; text: string }[]
+  /** "50%"-sarake: jaksoylityö (vk-riviltä; date = viikon viimeinen päivärivi) */
+  overtime: DatedHours[]
+  /** "Hälytys aika" -sarake päivittäin */
+  callIn: DatedHours[]
+  /** Maksuun-rivin ylityö- ja hälytystunnit */
+  overtimeTotal?: number
+  callInTotal?: number
+  /** "Palkkalajitapahtumat"-tekstit (esim. ilta-/yölisä ylityöltä) */
+  events: string[]
 }
 
 export class NotVelhoError extends Error {
@@ -46,7 +71,12 @@ export class NotVelhoError extends Error {
 
 const TITLE = /Toteutuneet työvuorot:\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/
 const DAY = /^(ma|ti|ke|to|pe|la|su)\s+(\d{1,2})\.(\d{1,2})\.$/
-const RANGE = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})\*(\S+)$/
+const RANGE = /^(@)?(\d{2}):(\d{2})-(\d{2}):(\d{2})([A-ZÅÄÖ]*)\*(\S+)$/
+const DURATION = /^(\d{1,3}):(\d{2})$/
+const duration = (s: string) => {
+  const m = s.trim().match(DURATION)
+  return m ? Number(m[1]) + Number(m[2]) / 60 : undefined
+}
 
 const TOTAL_HEADERS: Record<string, TotalKey> = {
   Toteutuneet: 'total',
@@ -101,21 +131,42 @@ export function parseVelho(items: TextItem[]): VelhoImport {
     return iso(m >= m1 ? y1 : y2, m, d)
   }
 
-  type Segment = { date: string; start: string; end: string; code: string; col: 'toteutunut' | 'suunniteltu' }
+  type Segment = { date: string; start: string; end: string; code: string; col: 'toteutunut' | 'suunniteltu'; absence?: string; marked?: boolean }
   const segments: Segment[] = []
   const skipped: VelhoImport['skipped'] = []
   const totals: VelhoImport['totals'] = {}
+  const overtime: DatedHours[] = []
+  const callIn: DatedHours[] = []
+  const events: string[] = []
+  let overtimeTotal: number | undefined
+  let callInTotal: number | undefined
+  let inEvents = false
 
   // Sarakeotsikot sivuittain
   let headers: { x: number; str: string }[] = []
   let page = 0
   let currentDate: string | undefined
+  let lastDay: string | undefined
 
   for (const row of all) {
     if (row[0].page !== page) {
       page = row[0].page
       headers = []
       currentDate = undefined
+      lastDay = undefined
+      inEvents = false
+    }
+    const text = row.map((i) => i.str).join(' ').trim()
+    if (/^Palkkalajitapahtumat/.test(text)) {
+      inEvents = true
+      continue
+    }
+    if (inEvents) {
+      if (/Ei lasketa|^Toteutuneet työvuorot/.test(text)) inEvents = false
+      else {
+        events.push(text)
+        continue
+      }
     }
     if (row[0].str === 'pvm') {
       headers = row.slice(1).map((i) => ({ x: i.x, str: i.str.trim() }))
@@ -125,17 +176,32 @@ export function parseVelho(items: TextItem[]): VelhoImport {
 
     const first = row[0].str.trim()
     const day = first.match(DAY)
-    if (day) currentDate = dateOf(Number(day[2]), Number(day[3]))
+    if (day) currentDate = lastDay = dateOf(Number(day[2]), Number(day[3]))
     else if (/^(vk|Edellinen|Yhteensä|Tavoite|Aikahyvitys|Maksuun|Työpv)/.test(first)) currentDate = undefined
 
     if (first === 'Maksuun') {
       for (const it of row.slice(1)) {
         const h = nearest(headers, it.x)
-        const key = h && TOTAL_HEADERS[h.str]
         const v = Number(it.str.replace(',', '.'))
-        if (key && Number.isFinite(v)) totals[key] = v
+        if (!h || !Number.isFinite(v)) continue
+        if (h.str === '50%') overtimeTotal = v
+        else if (h.str === 'Hälytys aika') callInTotal = v
+        else if (TOTAL_HEADERS[h.str]) totals[TOTAL_HEADERS[h.str]] = v
       }
       continue
+    }
+
+    // Ylityö- ja hälytyssarakkeet: päiväriveillä ja vk-riveillä (ei Edellinen/Yhteensä)
+    const isWeek = /^vk\s/.test(first)
+    const rowDate = day ? currentDate : isWeek ? lastDay : undefined
+    if (rowDate) {
+      for (const it of row.slice(1)) {
+        const v = duration(it.str)
+        const h = v !== undefined ? nearest(headers, it.x) : undefined
+        if (!h || !v) continue
+        if (h.str === '50%') overtime.push({ date: rowDate, hours: v })
+        else if (h.str === 'Hälytys aika' && day) callIn.push({ date: rowDate, hours: v })
+      }
     }
 
     if (!currentDate) continue
@@ -145,34 +211,34 @@ export function parseVelho(items: TextItem[]): VelhoImport {
       const h = nearest(headers, it.x)
       const col = h?.str === 'Toteutuneet' ? 'toteutunut' : h?.str === 'Suunnitellut' ? 'suunniteltu' : undefined
       if (!col) continue
-      const start = `${m[1]}:${m[2]}`
-      const end = `${m[3]}:${m[4]}`
+      const start = `${m[2]}:${m[3]}`
+      const end = `${m[4]}:${m[5]}`
       if (start === end) {
         if (col === 'toteutunut') skipped.push({ date: currentDate, text: it.str.trim() })
         continue
       }
-      segments.push({ date: currentDate, start, end, code: m[5], col })
+      segments.push({ date: currentDate, start, end, code: m[7], col, ...(m[6] ? { absence: m[6] } : {}), ...(m[1] ? { marked: true } : {}) })
     }
   }
 
-  // Toteutuneet ensisijaisesti; suunnitellut vain päiville, joilla ei ole toteutunutta merkintää.
-  const actualDates = new Set(segments.filter((s) => s.col === 'toteutunut').map((s) => s.date))
-  const chosen = segments
-    .filter((s) => s.col === 'toteutunut' || !actualDates.has(s.date))
-    .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
+  // Vain Toteutuneet: suunniteltu ilman toteutunutta = ei tehty (esim. peruttu, TH)
+  const chosen = segments.filter((s) => s.col === 'toteutunut').sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
 
   // Yhdistä keskiyön kohdalta pilkotut osat: "...-24:00" päivänä D + "00:00-..." päivänä D+1
   const shifts: ImportedShift[] = []
   for (const s of chosen) {
     const prev = shifts.at(-1)
     const prevEndsMidnight = prev && (prev.end === '24:00' || prev.end === '00:00')
-    if (prev && prevEndsMidnight && s.start === '00:00' && addDay(prev.date) === s.date && prev.code === s.code) {
+    if (prev && prevEndsMidnight && s.start === '00:00' && addDay(prev.date) === s.date && prev.code === s.code && prev.absence === s.absence) {
       prev.end = s.end
       continue
     }
-    shifts.push({ date: s.date, start: s.start, end: s.end, code: s.code, source: s.col })
+    shifts.push({
+      date: s.date, start: s.start, end: s.end, code: s.code, source: s.col,
+      ...(s.absence ? { absence: s.absence } : {}), ...(s.marked ? { marked: true } : {}),
+    })
   }
   for (const s of shifts) if (s.end === '24:00') s.end = '00:00'
 
-  return { period, shifts, totals, skipped }
+  return { period, shifts, totals, skipped, overtime, callIn, overtimeTotal, callInTotal, events }
 }

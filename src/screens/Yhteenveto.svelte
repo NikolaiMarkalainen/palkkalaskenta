@@ -24,7 +24,7 @@
     for (let i = 0; i < 3 && have.has(p.payDate); i++) p = periodOf(addDays(p.end, 1), app.profile.payRhythm)
     return p
   })
-  const forecast = $derived(checkPay(nextPay.payDate, app.profile, $allShifts ?? []))
+  const forecast = $derived(checkPay(nextPay.payDate, app.profile, $allShifts ?? [], undefined, $slips?.find((s) => s.parsed.kta)?.parsed.kta))
 
   function addDays(d: string, n: number) {
     const [y, m, dd] = d.split('-').map(Number)

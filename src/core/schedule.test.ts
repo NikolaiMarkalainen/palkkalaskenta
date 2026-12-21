@@ -32,12 +32,33 @@ describe('kolmiviikkoisjaksot', () => {
 })
 
 describe('tuntipalkkainen 2×/kk', () => {
-  it('15. päivän maksu: ed. kuun 16.–loppu, viikkoylityö', () => {
+  it('15. päivän maksu: ed. kuun 16.–loppu; 3 vk jakso, joka päättyy puolikuulla', () => {
     const s = payScheduleFor('2026-12-15', hourly2x)
     expect(s.base).toEqual({ start: '2026-11-16', end: '2026-11-30' })
     expect(s.supplements).toEqual(s.base)
-    expect(s.overtime).toEqual({ rule: 'vko', limit: 40 })
-    expect(s.needed).toEqual({ start: '2026-11-10', end: '2026-11-30' })
+    expect(s.overtime).toEqual({ rule: '3vk', limit: 120, periods: [{ start: '2026-11-02', end: '2026-11-22' }] })
+    expect(s.needed).toEqual({ start: '2026-11-02', end: '2026-11-30' })
+    expect(s.payRhythm).toBe('2xkk')
+  })
+
+  it('ylityöjaksot jakautuvat puolikuukausille: kukin jakso täsmälleen yhteen maksuun', () => {
+    expect(payScheduleFor('2026-11-30', hourly2x).overtime).toMatchObject({ periods: [{ start: '2026-10-12', end: '2026-11-01' }] })
+    expect(payScheduleFor('2026-12-31', hourly2x).overtime).toMatchObject({ periods: [{ start: '2026-11-23', end: '2026-12-13' }] })
+    expect(payScheduleFor('2027-01-15', hourly2x).overtime).toMatchObject({ periods: [] })
+    const seen: string[] = []
+    for (let m = 1; m <= 12; m++) {
+      for (const d of ['15', '28']) {
+        const o = payScheduleFor(`2026-${String(m).padStart(2, '0')}-${d}`, hourly2x).overtime
+        if (o.rule === '3vk') seen.push(...o.periods.map((p) => p.start))
+      }
+    }
+    expect(new Set(seen).size).toBe(seen.length)
+  })
+
+  it('sopimustunnit ja oma ylityöraja (tasoittumisjakso) välittyvät', () => {
+    const s = payScheduleFor('2026-12-15', { ...hourly2x, contractHours: 80, overtimeLimit: 128 })
+    expect(s.overtime).toMatchObject({ rule: '3vk', limit: 128, contractHours: 80 })
+    expect(payScheduleFor('2026-12-15', { ...hourly2x, contractHours: 0 }).overtime).toMatchObject({ contractHours: 0 })
   })
   it('kuun lopun maksu: saman kuun 1.–15.', () => {
     const s = payScheduleFor('2026-12-31', hourly2x)

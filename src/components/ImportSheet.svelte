@@ -71,7 +71,7 @@
     saving = true
     try {
       await importShifts({
-        add: chosen.map(({ date, start, end, code }) => ({ date, start, end, code })),
+        add: chosen.map(({ date, start, end, code, absence, callIn }) => ({ date, start, end, code, absence, callIn })),
         remove: [...new Set(chosen.flatMap((r) => r.conflicts.map((c) => c.id)))],
         files: loaded.map((f) => ({ file: f.file, periodId: periodOf(f.parsed.period.start, app.profile.payRhythm).id })),
       })
@@ -108,6 +108,14 @@
               {#if multi}{f.name} · {/if}{f.parsed.shifts.length} vuoroa{#if f.parsed.skipped.length} · {f.parsed.skipped.length} merkintää ohitettu (esim. {f.parsed.skipped[0].text}){/if}
             </span>
           </div>
+          {#if f.parsed.overtime.length || f.parsed.events.length}
+            <div class="info">
+              {#each f.parsed.overtime as o (o.date)}
+                <span>Ylityö 50 % tulosteessa: {hm(o.hours)} h (jakso päättyy {date(o.date)})</span>
+              {/each}
+              {#each f.parsed.events as e, ei (ei)}<span class="subtle">{e}</span>{/each}
+            </div>
+          {/if}
           {#if f.check.length}
             <div class={['verify', allOk(f.check) ? 'ok' : 'warn']}>
               <strong>{allOk(f.check) ? '✓ Tuntijako täsmää tulosteen Maksuun-riviin' : '⚠ Tuntijako poikkeaa tulosteesta'}</strong>
@@ -131,7 +139,7 @@
                   <strong>{day(r.date)}</strong>
                   <span class="num">{r.start}–{r.end}</span>
                 </span>
-                <span class="code subtle">{r.code}{#if r.source === 'suunniteltu'} · suunniteltu{/if}</span>
+                <span class="code subtle">{r.code}{#if r.absence === 'S'} · sairaus{:else if r.absence} · {r.absence}{/if}{#if r.callIn} · hälytys {hm(r.callIn)} h{/if}</span>
                 <span class="st">{statusText[r.status]}</span>
               </label>
               {#if r.status === 'overlap'}
@@ -174,6 +182,7 @@
   .x { border: 0; background: none; font-size: 1.1rem; width: 40px; height: 40px; cursor: pointer; color: var(--ink-2); }
   .file { display: flex; flex-direction: column; gap: 8px; }
   .meta { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+  .info { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 0.85rem; }
   .verify { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 0.88rem; }
   .verify.ok { background: var(--ok-soft); color: var(--ok); }
   .verify.warn { background: var(--warn-soft); color: var(--warn); }

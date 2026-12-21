@@ -16,6 +16,10 @@ export interface StoredShift {
   note?: string
   /** Työvuorokoodi tuodusta tulosteesta (esim. 9HNI) */
   code?: string
+  /** Poissaolo, esim. "S" = sairaus (ei vuorolisiä, lasketaan työaikaan) */
+  absence?: string
+  /** Hälytystyön korvaustunnit (§ 31) */
+  callIn?: number
   /** Mistä vuoro tuli: käsin syötetty vai tuotu tulosteesta */
   source?: 'manual' | 'velho'
   createdAt: string

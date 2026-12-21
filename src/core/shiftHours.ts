@@ -15,6 +15,10 @@ export interface ShiftTimes {
   date: string
   start: string
   end: string
+  /** Poissaolo (esim. "S" = sairaus): lasketaan työaikaan (§ 29), ei vuorolisiä */
+  absence?: string
+  /** Hälytystyön korvaustunnit (§ 31) */
+  callIn?: number
 }
 
 export interface ShiftSplit {

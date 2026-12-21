@@ -4,10 +4,11 @@
 
 import { hm, money } from '../lib/format'
 import type { ExpectedLine, ExpectedPay } from './expected'
+import { tesDueDate } from './schedule'
 import { DEDUCTION_KINDS, type LineKind, type ParsedPayslip, type PayslipLine } from './import/payslip'
 
 export type CheckStatus = 'ok' | 'warn' | 'err'
-export type CheckGroup = 'tunnit' | 'erat' | 'omat' | 'laskenta' | 'vahennykset' | 'saatavat' | 'tuntemattomat'
+export type CheckGroup = 'tunnit' | 'erat' | 'omat' | 'ajoitus' | 'laskenta' | 'vahennykset' | 'saatavat' | 'tuntemattomat'
 
 export interface Check {
   id: string
@@ -54,6 +55,8 @@ export const KIND_FACTOR: Partial<Record<LineKind, number>> = {
   erlaIlta: 1.5,
   erlaYo: 1.5,
   koulutus: 1,
+  halytys: 1,
+  sairaus: 1,
 }
 
 const KIND_LABEL: Partial<Record<LineKind, string>> = {
@@ -71,11 +74,14 @@ const KIND_LABEL: Partial<Record<LineKind, string>> = {
   erlaIlta: 'Iltatyölisä erityislauantai',
   erlaYo: 'Yötyölisä erityislauantai',
   koulutus: 'Koulutuslisä',
+  halytys: 'Hälytysraha',
+  sairaus: 'Sairausajan palkka',
 }
 
-const KIND_ORDER: LineKind[] = ['tuntipalkka', 'ylityoPerus', 'ylityo50', 'ylityo100', 'su', 'erla', 'ilta', 'yo', 'la', 'suIlta', 'suYo', 'erlaIlta', 'erlaYo', 'koulutus']
+const KIND_ORDER: LineKind[] = ['tuntipalkka', 'ylityoPerus', 'ylityo50', 'ylityo100', 'su', 'erla', 'ilta', 'yo', 'la', 'suIlta', 'suYo', 'erlaIlta', 'erlaYo', 'koulutus', 'halytys', 'sairaus']
 
 const r2 = (v: number) => Math.round(v * 100) / 100
+const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`
 const eur = (v: number) => money(v).replace(/[\u00a0\u202f]/g, ' ')
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
 const worst = (a: CheckStatus, b: CheckStatus): CheckStatus => (a === 'err' || b === 'err' ? 'err' : a === 'warn' || b === 'warn' ? 'warn' : 'ok')
@@ -141,7 +147,11 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
   const hasHourly = earnings.some((l) => l.kind === 'tuntipalkka')
   if (hasHourly || expected.lines.some((l) => l.kind === 'tuntipalkka')) {
     const d = paidHours - expected.hours
-    const ok = Math.abs(d) <= HOURS_TOLERANCE
+    const exact = Math.abs(d) <= HOURS_TOLERANCE
+    // Palkanlaskenta pyöristää kunkin vuoron 2 desimaaliin ennen summaamista (8:20 → 8,33 h)
+    const rounded = !exact && Math.abs(paidHours - expected.hoursRounded) <= 0.011
+    const ok = exact || rounded
+    const lostEur = rounded ? r2((expected.hours - paidHours) * expected.hourlyRate) : 0
     checks.push({
       id: 'tunnit',
       group: 'tunnit',
@@ -149,9 +159,11 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
       detail: `Vuoroista ${hm(expected.hours)} h, laskelmalla ${hm(paidHours)} h`,
       status: ok ? 'ok' : d < 0 ? 'err' : 'warn',
       ref: '§ 25',
-      explanation: ok
-        ? undefined
-        : d < 0
+      explanation: rounded
+        ? `Laskelma pyöristää jokaisen vuoron tunnit kahteen desimaaliin ennen yhteenlaskua (esim. 8:20 → 8,33 h), jolloin summa on ${String(expected.hoursRounded).replace('.', ',')} h. Ero täsmällisiin minuutteihin on ${Math.round(Math.abs(d) * 60)} min (${eur(Math.abs(lostEur))}${lostEur > 0 ? ' vähemmän' : ' enemmän'}).`
+        : ok
+          ? undefined
+          : d < 0
           ? `Laskelmalla on ${hm(-d)} h vähemmän kuin vuoroissa. Tarkista, puuttuuko vuoro tai onko vuoron aika muuttunut. Myös ylityön perusosa lasketaan mukaan tunteihin.`
           : `Laskelmalla on ${hm(d)} h enemmän kuin tallennetuissa vuoroissa. Puuttuuko sovelluksesta vuoro tältä jaksolta?`,
     })
@@ -186,8 +198,13 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
       if (!exp.length) notes.unshift('Vuorojen perusteella tätä erää ei odotettu.')
       if (uncertain) notes.push('Tämä erä perustuu oletukseen (ks. selitys), joten ero on merkitty tarkistettavaksi.')
       if (kind === 'ylityo50' || kind === 'ylityoPerus') {
-        const weeks = expected.overtimeWeeks.map((w) => `vko alk. ${w.week.slice(8, 10)}.${w.week.slice(5, 7)}.: ${hm(w.hours)} h`).join(', ')
-        notes.push(`Ylityö lasketaan viikoittain (ma–su) yli 40 h${weeks ? `: ${weeks}` : ''}. Laskenta vaatii koko viikon vuorot, myös jakson alkua edeltävät päivät.`)
+        if (expected.overtimePeriods.length || expected.schedule.overtime.rule === '3vk') {
+          const ps = expected.overtimePeriods.map((p) => `${dm(p.start)}–${dm(p.end)}: ${hm(p.hours)} h`).join(', ')
+          notes.push(`Ylityö lasketaan kolmiviikkoisjaksoittain (§ 29, yli ${expected.schedule.overtime.limit} h)${ps ? `: ${ps}` : ': tähän maksuun ei päättynyt jaksoa'}. Laskenta vaatii koko jakson vuorot, myös edellisen palkanmaksujakson puolelta.`)
+        } else {
+          const weeks = expected.overtimeWeeks.map((w) => `vko alk. ${dm(w.week)}: ${hm(w.hours)} h`).join(', ')
+          notes.push(`Ylityö lasketaan viikoittain (ma–su) yli 40 h${weeks ? `: ${weeks}` : ''}. Laskenta vaatii koko viikon vuorot, myös jakson alkua edeltävät päivät.`)
+        }
       }
       if (kind === 'erlaIlta' || kind === 'erlaYo') notes.push('Oletus: erityislauantain ilta-/yölisä maksetaan 1,5-kertaisena, kuten sunnuntain lisä kaksinkertaisena.')
     }
@@ -329,6 +346,27 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
     ref: '',
     explanation: Math.abs(netCalc - slip.net) <= 0.02 ? undefined : `Brutto ${eur(slip.gross)} − vähennykset = ${eur(netCalc)}, mutta maksetaan ${eur(slip.net)}.`,
   })
+
+  // ---- Ylityön maksuajankohta (TES § 36) ----
+  const rhythm = expected.schedule.payRhythm
+  if (rhythm && expected.schedule.overtime.rule === '3vk') {
+    for (const p of expected.overtimePeriods) {
+      if (!p.overtime) continue
+      const due = tesDueDate(p.end, rhythm)
+      const late = due !== undefined && slip.payDate > due
+      checks.push({
+        id: `ajoitus-${p.start}`,
+        group: 'ajoitus',
+        label: `Ylityöjakso ${dm(p.start)}–${dm(p.end)}`,
+        detail: `${hm(p.overtime)} h ylityötä · maksu ${dm(slip.payDate)}${due ? ` · TES:n mukaan viim. ${dm(due)}` : ''}`,
+        status: late ? 'warn' : 'ok',
+        ref: '§ 36',
+        explanation: late
+          ? `TES § 36: ylityökorvaukset lasketaan 10 päivän kuluessa jakson päättymisestä ja maksetaan seuraavana palkanmaksupäivänä (${dm(due!)}). Tämä laskelma on myöhemmin. Jos paikallisesti on sovittu toisin, tämä voi olla kunnossa: tarkista luottamusmieheltä.`
+          : undefined,
+      })
+    }
+  }
 
   // ---- Mahdolliset saatavat: § 10 ----
   if (expected.section10.length) {

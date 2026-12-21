@@ -62,6 +62,10 @@ export interface ExpectedPay {
   section10: Section10Item[]
   /** § 10 -korvaus (½ KTA × tunnit), jos KTA tiedossa */
   section10Amount?: number
+  /** Tunnit, kun jokainen vuoro pyöristetään ensin 2 desimaaliin (palkanlaskennan tapa) */
+  hoursRounded: number
+  /** Poissaolotunnit (esim. sairaus) perusjaksolla */
+  absenceHours: number
   /** Jaksot, joilla laskettiin */
   schedule: Schedule
 }
@@ -73,13 +77,18 @@ export interface OvertimePeriod {
   overtime: number
   ot50: number
   ot100: number
+  /** Lisätyö: sopimuksen vähimmäistyöajan ja ylityörajan väli (maksetaan normaalina tuntina, ei korotusta) */
+  lisatyo?: number
+  /** Jakson tunneista poissaoloja (esim. sairaus), jotka rinnastetaan työaikaan (§ 29) */
+  absence: number
 }
 
 /** Palkkaerien jaksot (ks. schedule.ts payScheduleFor) */
 export interface Schedule {
   base: { start: string; end: string }
   supplements: { start: string; end: string }
-  overtime: { rule: 'vko'; limit: number } | { rule: '3vk'; limit: number; periods: { start: string; end: string }[] }
+  overtime: { rule: 'vko'; limit: number } | { rule: '3vk'; limit: number; periods: { start: string; end: string }[]; contractHours?: number }
+  payRhythm?: '2xkk' | '1xkk'
 }
 
 export interface ExpectedOptions {
@@ -167,12 +176,22 @@ interface Acc {
   certainty: Certainty
 }
 
-/** Kolmiviikkoisjakson ylityö: yli rajan → 18 h +50 %, loput +100 % (§ 29) */
-export function periodOvertime(shifts: ShiftTimes[], periods: { start: string; end: string }[], limit = 120): OvertimePeriod[] {
+/**
+ * Kolmiviikkoisjakson ylityö (§ 29): tunnit yli rajan (120 h tai tasoittumisjakson listan tunnit) →
+ * 18 ensimmäistä +50 %, loput +100 %. Poissaolot (sairaus ym.) rinnastetaan työaikaan.
+ * Jos sopimuksen vähimmäistyöaika on annettu, sen ja rajan väli on lisätyötä (normaali tuntipalkka).
+ */
+export function periodOvertime(shifts: ShiftTimes[], periods: { start: string; end: string }[], limit = 120, contractHours?: number): OvertimePeriod[] {
   return periods.map((p) => {
-    const hours = shifts.filter((s) => s.date >= p.start && s.date <= p.end).reduce((a, s) => a + shiftMinutes(s.start, s.end) / 60, 0)
+    const inP = shifts.filter((s) => s.date >= p.start && s.date <= p.end)
+    const hours = inP.reduce((a, s) => a + shiftMinutes(s.start, s.end) / 60, 0)
+    const absence = inP.filter((s) => s.absence).reduce((a, s) => a + shiftMinutes(s.start, s.end) / 60, 0)
     const ot = Math.max(0, hours - limit)
-    return { ...p, hours: r4(hours), overtime: r4(ot), ot50: r4(Math.min(ot, 18)), ot100: r4(Math.max(0, ot - 18)) }
+    const lisatyo = contractHours !== undefined ? r4(Math.max(0, Math.min(hours, limit) - contractHours)) : undefined
+    return {
+      ...p, hours: r4(hours), overtime: r4(ot), ot50: r4(Math.min(ot, 18)), ot100: r4(Math.max(0, ot - 18)),
+      ...(lisatyo !== undefined ? { lisatyo } : {}), absence: r4(absence),
+    }
   })
 }
 
@@ -198,12 +217,25 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     return { base, sup }
   }
 
-  // Perus: tuntipalkka tehdyiltä tunneilta tai kuukausipalkka
+  // Perus: tuntipalkka tehdyiltä tunneilta tai kuukausipalkka. Poissaolot (S) erikseen, hälytystyö § 31.
   let hours = 0
+  let hoursRounded = 0
+  let absenceHours = 0
   for (const s of baseShifts) {
     const total = shiftMinutes(s.start, s.end) / 60
-    hours += total
     const { base } = rates(s.date)
+    if (s.callIn) put({ kind: 'halytys', label: 'Hälytysraha', rate: base, factor: 1, ref: '§ 31', certainty: 'varma' }, s.callIn)
+    if (s.absence) {
+      absenceHours += total
+      // Sairausajan palkka KTA:lla (§ 34); jos KTA < taulukkopalkka, maksetaan taulukkopalkka
+      if (isHourly) {
+        const rate = Math.max(o.kta ?? base, base)
+        put({ kind: 'sairaus', label: 'Sairausajan palkka (KTA)', rate, factor: 1, ref: '§ 34', certainty: o.kta ? 'varma' : 'oletus' }, total)
+      }
+      continue
+    }
+    hours += total
+    hoursRounded += r2(total)
     if (isHourly) put({ kind: 'tuntipalkka', label: 'Tuntipalkka', rate: base, factor: 1, ref: '§ 25', certainty: 'varma' }, total)
     if (o.profile.trainingBonus) put({ kind: 'koulutus', label: 'Koulutuslisä', rate: TRAINING_BONUS_EUR_H, factor: 1, ref: '§ 25', certainty: 'varma' }, total)
   }
@@ -211,6 +243,7 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
   // Lisät ja korotukset
   let firstRate: number | undefined
   for (const s of supShifts) {
+    if (s.absence) continue // poissaolosta ei vuorolisiä
     const h = splitShift(s).hours
     const { base, sup } = rates(s.date)
     firstRate ??= base
@@ -256,7 +289,7 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
       lines.push({ kind: 'ylityo50', label: 'Ylityö 50 % (viikko)', qty: r4(ot), rate: otRate, factor: 0.5, total: r2(ot * otRate * 0.5), ref: '§ 29', certainty: 'oletus' })
     }
   } else {
-    overtimePeriods = periodOvertime(o.shifts, sch.overtime.periods, sch.overtime.limit)
+    overtimePeriods = periodOvertime(o.shifts, sch.overtime.periods, sch.overtime.limit, sch.overtime.contractHours)
     const ot50 = overtimePeriods.reduce((a, p) => a + p.ot50, 0)
     const ot100 = overtimePeriods.reduce((a, p) => a + p.ot100, 0)
     // Kuukausipalkka kattaa vain 120 h → ylityötunnista koko tuntipalkka + korotus.
@@ -273,16 +306,18 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     lines.push({ kind: 'muu', label: x.name, qty: 1, rate: x.amount, factor: 1, total: r2(x.amount), ref: 'oma', certainty: 'varma', extra: { id: x.id, code: x.code } })
   }
 
-  const s10 = section10(baseShifts)
+  const s10 = section10(baseShifts.filter((s) => !s.absence))
   const s10h = s10.reduce((a, x) => a + Math.round(x.hours * 60), 0) / 60 // täsmälliset minuutit
   return {
     lines,
     hours: r4(hours),
+    hoursRounded: r2(hoursRounded),
     gross: r2(lines.reduce((a, l) => a + l.total, 0)),
     hourlyRate: firstRate ?? baseHourly(o.profile, sch.base.start) ?? 0,
     overtimeWeeks,
     overtimePeriods,
     section10: s10,
+    absenceHours: r4(absenceHours),
     section10Amount: o.kta && s10h ? r2(s10h * o.kta * 0.5) : undefined,
     schedule: sch,
   }

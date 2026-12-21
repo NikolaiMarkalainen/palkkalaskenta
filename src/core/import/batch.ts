@@ -13,7 +13,18 @@ export interface ExistingShift {
 
 export type RowStatus = 'new' | 'same' | 'overlap' | 'superseded'
 
+/** Hälytystunnit liitetään saman päivän (ensimmäiseen) vuoroon; ilman vuoroa ne jäävät pois */
+export function withCallIns(parsed: VelhoImport): (ImportedShift & { callIn?: number })[] {
+  const shifts: (ImportedShift & { callIn?: number })[] = parsed.shifts.map((s) => ({ ...s }))
+  for (const c of parsed.callIn) {
+    const target = shifts.find((s) => s.date === c.date)
+    if (target) target.callIn = (target.callIn ?? 0) + c.hours
+  }
+  return shifts
+}
+
 export interface PlannedRow extends ImportedShift {
+  callIn?: number
   /** Tiedoston indeksi syötteessä */
   file: number
   status: RowStatus
@@ -53,7 +64,7 @@ export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]):
   const superseded: PlannedRow[] = []
 
   for (const fi of order) {
-    for (const s of files[fi].parsed.shifts) {
+    for (const s of withCallIns(files[fi].parsed)) {
       const iv = interval(s)
       const prior = kept.filter((k) => overlaps(interval(k), iv))
       if (prior.some((k) => sameTimes(k, s))) continue // sama vuoro jo toisesta tulosteesta
@@ -79,9 +90,10 @@ export interface TotalCheck {
 
 /** Tulosteen vuorojen tuntijako vs. tulosteen Maksuun-rivi */
 export function verifyTotals(parsed: VelhoImport): TotalCheck[] {
-  const all = parsed.shifts.map((s) => splitShift(s))
+  // Poissaolosta (S) ei vuorolisiä: mukana vain kokonaistunneissa
+  const all = parsed.shifts.map((s) => ({ ...splitShift(s), absence: !!s.absence }))
   return (Object.entries(parsed.totals) as [TotalKey, number][]).map(([k, expected]) => {
-    const got = all.reduce((a, r) => a + (k === 'total' ? r.total : (r.hours[k] ?? 0)), 0)
+    const got = all.reduce((a, r) => a + (k === 'total' ? r.total : r.absence ? 0 : (r.hours[k] ?? 0)), 0)
     return { k, expected, got, ok: Math.abs(got - expected) < 0.01 }
   })
 }

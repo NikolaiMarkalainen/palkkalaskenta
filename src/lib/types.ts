@@ -98,4 +98,10 @@ export interface Profile {
   periodAnchor: string
   /** Omat lisäerät */
   extras: ExtraItem[]
+  /** Työsopimuksen vähimmäistyöaika kolmiviikkoisjaksossa (h); 0 = nollatuntisopimus. Sen ja ylityörajan väli = lisätyö */
+  contractHours?: number
+  /** Keskituntiansio € (§ 34), jos laskelmalta ei saada; käytetään sairausaikaan ja § 10 -korvaukseen */
+  kta?: number
+  /** Ylityöraja kolmiviikkoisjaksossa (§ 29: 120 h; tasoittumisjaksossa listan tunnit, esim. 128 tai 112) */
+  overtimeLimit?: number
 }

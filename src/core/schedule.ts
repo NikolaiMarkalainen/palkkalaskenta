@@ -1,8 +1,9 @@
 // Mitkä työjaksot kuuluvat mihinkin palkanmaksuun (TES § 36, liite 5 ja työnantajan aikataulu).
 //
-// Tuntipalkkainen, 2×/kk (TES liite 5; vahvistettu omasta laskelmasta 15.12.2026):
+// Tuntipalkkainen, 2×/kk (TES liite 5; vahvistettu laskelmasta 15.12.2026 ja TyövuoroVelhon 50 %-sarakkeesta):
 //   peruspalkka ja lisät samalta puolikuulta (1.–15. → kuun lopussa, 16.–loppu → seuraavan kuun 15.)
-//   ylityö viikoittain (ma–su, > 40 h): viikko maksetaan puolikuun mukana, jolla sen sunnuntai on.
+//   ylityö kolmiviikkoisjaksoittain (§ 29, > 120 h): jakso maksetaan sen puolikuun mukana, jolla jakso päättyy
+//   (esim. 2.–22.11. → 16.–30.11. → maksu 15.12.). Laskelman nimike "vko" on harhaanjohtava.
 //
 // Kuukausipalkkainen, 1×/kk (työnantajan aikataulu 2026, kuukausipalkkaiset):
 //   kuukausipalkka kuluvalta kuulta; lisät ed. kuun 16. – kuluvan kuun 15.;
@@ -22,10 +23,11 @@ export interface Range {
   end: string
 }
 
-export type OvertimeRule = { rule: 'vko'; limit: number } | { rule: '3vk'; limit: number; periods: Range[] }
+export type OvertimeRule = { rule: 'vko'; limit: number } | { rule: '3vk'; limit: number; periods: Range[]; contractHours?: number }
 
 export interface PaySchedule {
   payDate: string
+  payRhythm: Profile['payRhythm']
   /** Työaika, jolta tunti- tai kuukausipalkka maksetaan */
   base: Range
   /** Työaika, jolta ilta-, yö-, la-, su- ym. lisät maksetaan */
@@ -65,22 +67,24 @@ export function threeWeekPeriodsEnding(from: string, to: string, anchor: string)
 }
 
 /** Palkkaerien jaksot maksupäivälle */
-export function payScheduleFor(payDate: string, profile: Pick<Profile, 'payType' | 'payRhythm' | 'periodAnchor'>): PaySchedule {
+export function payScheduleFor(
+  payDate: string,
+  profile: Pick<Profile, 'payType' | 'payRhythm' | 'periodAnchor'> & Partial<Pick<Profile, 'contractHours' | 'overtimeLimit'>>,
+): PaySchedule {
   const [y, m, d] = payDate.split('-').map(Number)
+  const limit = profile.overtimeLimit || 120
+  const contract = profile.contractHours
+  const ot = (periods: Range[]): OvertimeRule => ({ rule: '3vk', limit, periods, ...(contract !== undefined && contract !== null ? { contractHours: contract } : {}) })
+  const payRhythm = profile.payRhythm
 
   if (profile.payRhythm === '2xkk') {
     // Maksu kuun puolivälissä → ed. kuun 16.–loppu; kuun lopussa → saman kuun 1.–15.
     const workDate = d <= 20 ? addDays(`${ym(payDate)}-01`, -1) : `${ym(payDate)}-01`
     const p = periodOf(workDate, '2xkk')
     const range = { start: p.start, end: p.end }
-    if (profile.payType === 'kk') {
-      // Kuukausipalkkainen 2×/kk: kuukausipalkka puolikkaina, ylityö 3 vk jaksoista, jotka päättyvät puolikuulla
-      const periods = threeWeekPeriodsEnding(range.start, range.end, profile.periodAnchor)
-      return { payDate, base: range, supplements: range, overtime: { rule: '3vk', limit: 120, periods }, needed: union(range, periods) }
-    }
-    // Viikkoylityö: viikot, joiden sunnuntai osuu jaksoon → tarvitaan jakson alkua edeltävä maanantai
-    const needed = { start: addDays(range.start, -6), end: range.end }
-    return { payDate, base: range, supplements: range, overtime: { rule: 'vko', limit: 40 }, needed }
+    // Ylityö 3 vk jaksoista, jotka päättyvät tällä puolikuulla
+    const periods = threeWeekPeriodsEnding(range.start, range.end, profile.periodAnchor)
+    return { payDate, payRhythm, base: range, supplements: range, overtime: ot(periods), needed: union(range, periods) }
   }
 
   // 1×/kk
@@ -88,7 +92,7 @@ export function payScheduleFor(payDate: string, profile: Pick<Profile, 'payType'
   const supplements = { start: `${prevEnd.slice(0, 8)}16`, end: `${ym(payDate)}-15` }
   const base = profile.payType === 'kk' ? monthRange(y, m) : supplements
   const periods = threeWeekPeriodsEnding(supplements.start, supplements.end, profile.periodAnchor)
-  return { payDate, base, supplements, overtime: { rule: '3vk', limit: 120, periods }, needed: union(supplements, periods) }
+  return { payDate, payRhythm, base, supplements, overtime: ot(periods), needed: union(supplements, periods) }
 }
 
 function union(r: Range, extra: Range[]): Range {

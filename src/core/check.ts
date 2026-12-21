@@ -16,10 +16,14 @@ export interface CheckResult {
 }
 
 /** Odotettu palkka maksupäivälle ja (jos laskelma annettu) vertailu siihen */
-export function checkPay(payDate: string, profile: Profile, shifts: ShiftTimes[], slip?: ParsedPayslip): CheckResult {
+/**
+ * @param knownKta KTA muualta (esim. viimeisin laskelma), jos tällä laskelmalla ei ole; viimeisenä profiilin KTA
+ */
+export function checkPay(payDate: string, profile: Profile, shifts: ShiftTimes[], slip?: ParsedPayslip, knownKta?: number): CheckResult {
   const schedule = payScheduleFor(payDate, profile)
+  const kta = slip?.kta ?? knownKta ?? (profile.kta || undefined)
   try {
-    const expected = expectedPay({ schedule, shifts, profile, payDate, kta: slip?.kta })
+    const expected = expectedPay({ schedule, shifts, profile, payDate, kta })
     return { schedule, expected, comparison: slip ? compare(expected, slip) : undefined }
   } catch (e) {
     const expected = expectedPay({ schedule: { ...schedule, base: { start: payDate, end: payDate }, supplements: { start: payDate, end: payDate }, overtime: { rule: 'vko', limit: 40 } }, shifts: [], profile: { ...profile, extras: [] } })

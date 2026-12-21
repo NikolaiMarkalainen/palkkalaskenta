@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Profile } from '../lib/types'
 import { profile } from './testProfile'
-import { addDays, baseHourly, expectedPay, extraApplies, mondayOf, section10, weeklyOvertime, type ExpectedLine } from './expected'
+import { addDays, baseHourly, expectedPay, extraApplies, mondayOf, periodOvertime, section10, weeklyOvertime, type ExpectedLine } from './expected'
 
 
 const MARCH_A = { start: '2027-03-01', end: '2027-03-15' }
@@ -219,5 +219,69 @@ describe('omat lisäerät', () => {
     const p = profile()
     delete (p as Partial<Profile>).extras
     expect(() => expectedPay({ period: MARCH_A, shifts: [], profile: p })).not.toThrow()
+  })
+})
+
+describe('jaksoylityö 3 vk (§ 29), poissaolot, hälytys, lisätyö', () => {
+  const P1 = { start: '2027-03-01', end: '2027-03-21' }
+  // 21 päivää × 6 h = 126 h; 3.3. on sairaus (S) 6 h
+  const days = Array.from({ length: 21 }, (_, i) => addDays('2027-03-01', i))
+  const shifts = days.map((d) => ({ date: d, start: '08:00', end: '14:00', ...(d === '2027-03-03' ? { absence: 'S' } : {}) }))
+  const sch = (contractHours?: number, limit = 120) => ({
+    base: { start: '2027-03-16', end: '2027-03-31' },
+    supplements: { start: '2027-03-16', end: '2027-03-31' },
+    overtime: { rule: '3vk' as const, limit, periods: [P1], ...(contractHours !== undefined ? { contractHours } : {}) },
+    payRhythm: '2xkk' as const,
+  })
+
+  it('poissaolo rinnastetaan työaikaan ylityössä', () => {
+    expect(periodOvertime(shifts, [P1])).toEqual([{ ...P1, hours: 126, overtime: 6, ot50: 6, ot100: 0, absence: 6 }])
+  })
+  it('18 h +50 %, loput +100 %', () => {
+    const long = days.map((d) => ({ date: d, start: '08:00', end: '15:00' })) // 147 h
+    expect(periodOvertime(long, [P1])[0]).toMatchObject({ overtime: 27, ot50: 18, ot100: 9 })
+  })
+  it('tasoittumisjakso: oma raja (128 h / 112 h)', () => {
+    expect(periodOvertime(shifts, [P1], 128)[0].overtime).toBe(0)
+    expect(periodOvertime(shifts, [P1], 112)[0].overtime).toBe(14)
+  })
+  it.each([
+    [0, 120],
+    [80, 40],
+    [100, 20],
+    [120, 0],
+  ])('sopimus %i h → lisätyötä %i h (ylityö erikseen)', (contract, lisa) => {
+    const r = periodOvertime(shifts, [P1], 120, contract)[0]
+    expect(r.lisatyo).toBe(lisa)
+    expect(r.overtime).toBe(6)
+  })
+  it('tuntipalkkainen: ylityön perusosa siirtyy tuntipalkasta, +50 % erikseen', () => {
+    const e = expectedPay({ schedule: sch(), shifts, profile: profile() })
+    const k = byKind(e.lines)
+    expect(k.ylityoPerus).toEqual([6, 14.84, 1, 89.04])
+    expect(k.ylityo50).toEqual([6, 14.84, 0.5, 44.52])
+    expect(k.tuntipalkka[0]).toBe(6 * 6 - 6) // 16.–21.3. 36 h − 6 h ylityö
+  })
+  it('sairaus: ei tuntipalkkaa eikä lisiä; KTA, mutta vähintään taulukkopalkka (§ 34)', () => {
+    const s = [{ date: '2027-03-07', start: '14:00', end: '22:00', absence: 'S' }] // sunnuntai-ilta
+    const withKta = expectedPay({ period: MARCH_A, shifts: s, profile: profile(), kta: 17.65 })
+    expect(byKind(withKta.lines)).toEqual({ sairaus: [8, 17.65, 1, 141.2] })
+    expect(withKta.absenceHours).toBe(8)
+    expect(withKta.hours).toBe(0)
+    const lowKta = expectedPay({ period: MARCH_A, shifts: s, profile: profile(), kta: 12 })
+    expect(byKind(lowKta.lines).sairaus[1]).toBe(14.84)
+    const noKta = expectedPay({ period: MARCH_A, shifts: s, profile: profile() })
+    expect(noKta.lines[0].certainty).toBe('oletus')
+    expect(section10([{ date: '2027-03-08', start: '04:00', end: '08:00' }]).length).toBe(1)
+    expect(expectedPay({ period: MARCH_A, shifts: [{ date: '2027-03-08', start: '04:00', end: '08:00', absence: 'S' }], profile: profile() }).section10).toEqual([])
+  })
+  it('hälytystyö: korvaustunnit perustuntipalkalla (§ 31)', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [{ date: '2027-03-02', start: '08:00', end: '16:00', callIn: 2 }], profile: profile() })
+    expect(byKind(e.lines).halytys).toEqual([2, 14.84, 1, 29.68])
+  })
+  it('hoursRounded: vuorokohtainen 2 desimaalin pyöristys', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '16:00', '00:20'), sh('2027-03-03', '16:00', '00:20'), sh('2027-03-04', '16:00', '00:20')], profile: profile() })
+    expect(e.hours).toBe(25)
+    expect(e.hoursRounded).toBe(24.99)
   })
 })

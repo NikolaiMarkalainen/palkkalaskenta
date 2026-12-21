@@ -22,6 +22,8 @@ export const defaultProfile: Profile = {
   payRhythm: '2xkk',
   periodAnchor: '2025-12-01',
   extras: [],
+  contractHours: undefined,
+  overtimeLimit: 120,
 }
 
 export async function getProfile(): Promise<Profile> {
@@ -67,7 +69,7 @@ export async function getShiftsBetween(from: string, to: string): Promise<Stored
 }
 
 export interface ShiftImport {
-  add: (ShiftInput & { code?: string })[]
+  add: (ShiftInput & { code?: string; absence?: string; callIn?: number })[]
   /** Korvattavien (päällekkäisten) vuorojen id:t */
   remove: string[]
   /** Tallennetaan tuodut PDF:t jakson tiedostoiksi */
@@ -80,7 +82,13 @@ export async function importShifts({ add, remove, files = [] }: ShiftImport): Pr
   await db.transaction('rw', db.shifts, db.files, async () => {
     await db.shifts.bulkDelete(remove)
     await db.shifts.bulkAdd(
-      add.map((s) => ({ ...clean(s), ...(s.code ? { code: s.code } : {}), source: 'velho' as const, id: newId(), createdAt: t, updatedAt: t })),
+      add.map((s) => ({
+        ...clean(s),
+        ...(s.code ? { code: s.code } : {}),
+        ...(s.absence ? { absence: s.absence } : {}),
+        ...(s.callIn ? { callIn: s.callIn } : {}),
+        source: 'velho' as const, id: newId(), createdAt: t, updatedAt: t,
+      })),
     )
     for (const f of files) await addFile(f.file, 'shiftlist', f.periodId)
   })

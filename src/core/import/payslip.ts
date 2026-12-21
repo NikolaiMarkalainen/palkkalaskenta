@@ -24,6 +24,8 @@ export type LineKind =
   | 'erlaYo'
   | 'la'
   | 'koulutus'
+  | 'halytys'
+  | 'sairaus'
   | 'ennakko'
   | 'tyel'
   | 'tvm'
@@ -103,6 +105,8 @@ export function classify(code: string, label: string): LineKind {
     [/yötyölisä|yölisä/, 'yo'],
     [/lauantai(työ)?lisä/, 'la'],
     [/koulutuslisä/, 'koulutus'],
+    [/hälytys/, 'halytys'],
+    [/sairaus|sairasaja/, 'sairaus'],
     [/kuukausipalkka/, 'kuukausipalkka'],
     [/tasopalkka|tuntipalkka|peruspalkka/, 'tuntipalkka'],
   ]

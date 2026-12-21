@@ -17,7 +17,9 @@
   // Vuorot koko tarvittavalta ajalta (lisät + ylityöviikot/-jaksot)
   const plan = $derived(checkPay(payDate, app.profile, []).schedule.needed)
   const shiftsQ = $derived(shiftsBetween(plan.start, plan.end))
-  const result = $derived(checkPay(payDate, app.profile, $shiftsQ ?? [], slip?.parsed))
+  // KTA ennusteeseen: uusin laskelma, jolla KTA on
+  const latestKta = $derived($slips?.find((s) => s.parsed.kta)?.parsed.kta)
+  const result = $derived(checkPay(payDate, app.profile, $shiftsQ ?? [], slip?.parsed, latestKta))
   const cmp = $derived(result.comparison)
   const sch = $derived(result.schedule)
 
@@ -26,6 +28,7 @@
     { id: 'erat', title: 'Palkka ja lisät' },
     { id: 'omat', title: 'Omat lisäerät' },
     { id: 'tuntemattomat', title: 'Tuntemattomat erät' },
+    { id: 'ajoitus', title: 'Ylityön maksuajankohta' },
     { id: 'saatavat', title: 'Mahdolliset saatavat' },
     { id: 'laskenta', title: 'Laskelman laskutoimitukset' },
     { id: 'vahennykset', title: 'Vähennykset' },
@@ -94,19 +97,27 @@
         {#if sch.overtime.rule === 'vko'}
           viikot (ma–su, yli {sch.overtime.limit} h), joiden sunnuntai on {range(sch.base)}
         {:else if sch.overtime.periods.length}
-          {#each sch.overtime.periods as p (p.start)}<span class="block">3 vk jakso {range(p)}</span>{/each}
+          {#each sch.overtime.periods as p (p.start)}<span class="block">3 vk jakso {range(p)} (yli {sch.overtime.limit} h)</span>{/each}
         {:else}
-          ei päättyvää 3 vk jaksoa
+          ei tähän maksuun päättyvää 3 vk jaksoa (yli {sch.overtime.limit} h)
         {/if}
       </dd>
     </dl>
-    {#if result.expected.overtimeWeeks.some((w) => w.overtime) || result.expected.overtimePeriods.some((p) => p.overtime)}
+    {#if result.expected.overtimePeriods.length}
+      <ul class="ot">
+        {#each result.expected.overtimePeriods as p (p.start)}
+          <li>
+            3 vk jakso {range(p)}: <strong class="num">{hm(p.hours)} h</strong>{#if p.absence} (sis. poissaoloja {hm(p.absence)} h){/if}
+            → {#if p.overtime}ylityötä {hm(p.ot50)} h (+50 %){#if p.ot100} ja {hm(p.ot100)} h (+100 %){/if}{:else}ei ylityötä{/if}{#if p.lisatyo}, lisätyötä {hm(p.lisatyo)} h (normaali tuntipalkka){/if}
+          </li>
+        {/each}
+      </ul>
+      <p class="subtle small">Ylityön laskenta vaatii jakson kaikki vuorot, myös edellisen palkanmaksujakson puolelta. Tuo tarvittaessa myös edellisen jakson vuorotuloste.</p>
+    {/if}
+    {#if result.expected.overtimeWeeks.some((w) => w.overtime)}
       <ul class="ot">
         {#each result.expected.overtimeWeeks.filter((w) => w.overtime) as w (w.week)}
           <li>Viikko alk. {date(w.week)}: {hm(w.hours)} h → ylityötä {hm(w.overtime)} h</li>
-        {/each}
-        {#each result.expected.overtimePeriods.filter((p) => p.overtime) as p (p.start)}
-          <li>{range(p)}: {hm(p.hours)} h → ylityötä {hm(p.ot50)} h (+50 %){#if p.ot100} ja {hm(p.ot100)} h (+100 %){/if}</li>
         {/each}
       </ul>
     {/if}

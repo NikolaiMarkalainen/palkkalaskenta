@@ -226,7 +226,7 @@ describe('kuukausipalkkainen: ylityö koko tuntina (1,5 / 2)', () => {
       profile: profile({ payType: 'kk', payRhythm: '1xkk' }),
     })
     // 21 × 7 h = 147 h → 27 h ylityötä: 18 h × 1,5, 9 h × 2
-    expect(e.overtimePeriods).toEqual([{ start: '2027-02-15', end: '2027-03-07', hours: 147, overtime: 27, ot50: 18, ot100: 9 }])
+    expect(e.overtimePeriods).toEqual([{ start: '2027-02-15', end: '2027-03-07', hours: 147, overtime: 27, ot50: 18, ot100: 9, absence: 0 }])
     const c = compare(e, slipFrom(e))
     expect(c.checks.filter((x) => x.group === 'laskenta')).toEqual([])
     expect(byId(c, 'era-ylityo50')?.status).toBe('ok')
@@ -305,4 +305,49 @@ describe('checkPay: maksupäivästä vertailuun', async () => {
     const r = checkPay('2024-01-15', me, [{ date: '2023-12-20', start: '08:00', end: '16:00' }])
     expect(r.error).toMatch(/TES/)
   })
+})
+
+describe('ylityön maksuajankohta ja pyöristys', () => {
+  const P1 = { start: '2026-10-12', end: '2026-11-01' }
+  const days = Array.from({ length: 21 }, (_, i) => {
+    const t = new Date(2026, 9, 12 + i)
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+  })
+  const shifts = days.map((d) => ({ date: d, start: '08:00', end: '14:30' })) // 136,5 h
+  const sch = (payDate: string) => ({ ...P, payRhythm: '2xkk' as const, base: { start: '2026-11-01', end: '2026-11-15' }, supplements: { start: '2026-11-01', end: '2026-11-15' }, overtime: { rule: '3vk' as const, limit: 120, periods: [P1] }, payDate })
+
+  it('jakso päättyy 1.11. → TES § 36: viimeistään 13.11.; maksu 30.11. → huomio', () => {
+    const e = expectedPay({ schedule: sch('2026-11-30'), shifts, profile: profile() })
+    const c = compare(e, slipFrom(e, { payDate: '2026-11-30' }))
+    const t = byId(c, 'ajoitus-2026-10-12')!
+    expect(t.status).toBe('warn')
+    expect(t.detail).toMatch(/16:30 h ylityötä.*viim\. 13\.11\./)
+    expect(t.explanation).toMatch(/luottamusmieheltä/)
+  })
+  it('ajallaan → ok', () => {
+    const e = expectedPay({ schedule: sch('2026-11-13'), shifts, profile: profile() })
+    expect(byId(compare(e, slipFrom(e, { payDate: '2026-11-13' })), 'ajoitus-2026-10-12')?.status).toBe('ok')
+  })
+  it('vuorokohtainen pyöristys tunnistetaan ja selitetään', () => {
+    // 12 × 8:20 h = 100 h; palkanlaskenta 12 × 8,33 = 99,96 h (ero 2,4 min ylittää tunti-toleranssin)
+    const s12 = Array.from({ length: 12 }, (_, i) => ({ date: `2027-03-${String(i + 1).padStart(2, '0')}`, start: '08:00', end: '16:20' }))
+    const e = expectedPay({ schedule: { base: P, supplements: P, overtime: { rule: '3vk', limit: 120, periods: [] } }, shifts: s12, profile: profile() })
+    expect(e.hoursRounded).toBe(99.96)
+    const slip = slipFrom(e)
+    slip.lines.find((l) => l.kind === 'tuntipalkka')!.qty = 99.96
+    const c = compare(e, slip)
+    expect(byId(c, 'tunnit')?.status).toBe('ok')
+    expect(byId(c, 'tunnit')?.explanation).toMatch(/pyöristää.*2 min/)
+    slip.lines.find((l) => l.kind === 'tuntipalkka')!.qty = 99.5 // oikea vaje → virhe
+    expect(byId(compare(e, slip), 'tunnit')?.status).toBe('err')
+  })
+})
+
+describe('laskelman erät: hälytys ja sairaus tunnistetaan', async () => {
+  const { classify } = await import('./import/payslip')
+  it.each([
+    ['Hälytysraha', 'halytys'],
+    ['Hälytystyökorvaus', 'halytys'],
+    ['Sairausajan palkka', 'sairaus'],
+  ])('%s → %s', (label, kind) => expect(classify('99999', label)).toBe(kind))
 })

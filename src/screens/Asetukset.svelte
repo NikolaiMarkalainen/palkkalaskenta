@@ -130,6 +130,12 @@
         <input type="number" inputmode="decimal" step="0.01" min="0" bind:value={p.personalPart} />
       </label>
 
+      <label class="field">
+        <span>Keskituntiansio KTA (€/h, valinnainen)</span>
+        <input type="number" inputmode="decimal" step="0.01" min="0" placeholder="luetaan laskelmalta" bind:value={p.kta} />
+        <span class="subtle">TES § 34: sairausaika, arkipyhät ja koulutus maksetaan KTA:lla. Sovellus käyttää ensisijaisesti uusimman laskelman KTA:ta.</span>
+      </label>
+
       <label class="toggle">
         <input type="checkbox" bind:checked={p.trainingBonus} />
         <span>
@@ -170,6 +176,21 @@
         <span>Kolmiviikkoisjakson alkupäivä (maanantai)</span>
         <input type="date" bind:value={p.periodAnchor} />
       </label>
+      <div class="two">
+        <label class="field">
+          <span>Sopimuksen tunnit / 3 vk</span>
+          <input type="number" inputmode="decimal" min="0" max="200" step="0.5" placeholder="esim. 80" bind:value={p.contractHours} />
+        </label>
+        <label class="field">
+          <span>Ylityöraja / 3 vk</span>
+          <input type="number" inputmode="decimal" min="1" max="200" step="0.5" bind:value={p.overtimeLimit} />
+        </label>
+      </div>
+      <span class="subtle">
+        TES § 29: ylityötä on 120 h ylittävä työ kolmiviikkoisjaksossa (tasoittumisjaksossa listan tunnit, esim. 128 / 112 h).
+        Sopimuksen vähimmäistuntien ja ylityörajan väli on lisätyötä, joka maksetaan normaalina tuntipalkkana.
+        Sairaus, vuosiloma ja arkipyhä lasketaan työaikaan. Jätä sopimustunnit tyhjäksi, jos et halua lisätyön erittelyä.
+      </span>
     </div>
   </Card>
 
