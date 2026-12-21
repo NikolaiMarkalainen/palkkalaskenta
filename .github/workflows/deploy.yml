@@ -1,0 +1,73 @@
+# Testaa, rakentaa ja julkaisee sovelluksen GitHub Pagesiin.
+# Puhelimeen: avaa Pages-osoite selaimessa → "Lisää aloitusnäyttöön". Toimii sen jälkeen offline.
+# Tagi v* (esim. v1.0.0) tekee lisäksi GitHub-julkaisun, jonka liitteenä on valmis sovellus zip-tiedostona.
+name: Julkaisu
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: Zip julkaisua varten
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cd dist && zip -qr ../palkkatarkistin-${{ github.ref_name }}.zip .
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: release-zip
+          path: palkkatarkistin-${{ github.ref_name }}.zip
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: palkkatarkistin-*.zip
+          generate_release_notes: true
+          body: |
+            Asenna puhelimeen: avaa https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/ ja valitse selaimen valikosta "Lisää aloitusnäyttöön" / "Asenna sovellus".
+            Zip sisältää saman sovelluksen omalle palvelimelle (esim. `npx serve`). Tiedot tallentuvat vain laitteelle.
