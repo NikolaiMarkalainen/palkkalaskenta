@@ -1,11 +1,14 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
+  import PredictedSlip from '../components/PredictedSlip.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
+  import { predictPayslip } from '../core/forecast'
+  import { payDatesBetween } from '../core/schedule'
   import { checkPay } from '../core/check'
   import { dedupeByPayDate } from '../core/import/batch'
   import { NotPayslipError, parsePayslip, type ParsedPayslip } from '../core/import/payslip'
   import { pdfTextItems } from '../core/import/pdfText'
-  import { periodOf } from '../core/periods'
+  import { periodOf, todayIso } from '../core/periods'
   import { date, money } from '../lib/format'
   import { go } from '../lib/router.svelte'
   import { app, ui } from '../lib/state.svelte'
@@ -31,6 +34,28 @@
   const dayOf = (iso: string) => Number(iso.slice(8, 10))
   const monOf = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1]
   const short = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`
+
+  // Tulevat maksut: kolme seuraavaa maksupäivää, joille ei ole laskelmaa
+  const addDaysIso = (d: string, n: number) => {
+    const [y, m, dd] = d.split('-').map(Number)
+    const t = new Date(y, m - 1, dd + n)
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+  }
+  const upcoming = $derived.by(() => {
+    const have = new Set(($slips ?? []).map((s) => s.payDate))
+    const latest = $slips?.[0]?.payDate
+    const from = latest && latest > addDaysIso(todayIso(), -40) ? addDaysIso(latest, 1) : periodOf(todayIso(), app.profile.payRhythm).payDate
+    return payDatesBetween(from, addDaysIso(from, 80), app.profile.payRhythm).filter((d) => !have.has(d)).slice(0, 3)
+  })
+  const fDate = $derived(upcoming.includes(ui.forecastDate) ? ui.forecastDate : upcoming[0])
+  const prediction = $derived.by(() => {
+    if (!fDate) return undefined
+    try {
+      return predictPayslip(fDate, app.profile, $allShifts ?? [], ($slips ?? []).map((s) => s.parsed))
+    } catch {
+      return undefined
+    }
+  })
 
   let dragging = $state(false)
   function drop(e: DragEvent) {
@@ -152,6 +177,24 @@
       </ul>
     {/if}
   </Card>
+
+  {#if upcoming.length}
+    <div class="yearhead">
+      <h2 class="section-title">Tulevat maksut · ennuste</h2>
+    </div>
+    <div class="chips" role="tablist" aria-label="Maksupäivä">
+      {#each upcoming as d (d)}
+        <button role="tab" aria-selected={d === fDate} class={{ on: d === fDate }} onclick={() => (ui.forecastDate = d)}>
+          <span class="num">{short(d)}</span>
+        </button>
+      {/each}
+    </div>
+    {#if prediction}
+      <Card pad={false}><PredictedSlip slip={prediction} /></Card>
+    {:else}
+      <Card><p class="muted">Ennustetta ei voi laskea tälle päivälle (TES-taulukossa ei ole palkkaa).</p></Card>
+    {/if}
+  {/if}
 
   {#if rows.length}
     {#each years as y (y)}
@@ -317,6 +360,12 @@
   .iconbtn:hover { border-color: var(--brand); color: var(--brand); }
   .iconbtn.danger:hover { border-color: var(--err); color: var(--err); }
 
+  .chips { display: flex; gap: 6px; }
+  .chips button {
+    flex: 1; min-height: 36px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+    font-weight: 700; font-size: 0.88rem; color: var(--ink-2); cursor: pointer;
+  }
+  .chips button.on { background: var(--brand); border-color: var(--brand); color: var(--surface); }
   .empty { display: flex; flex-direction: column; gap: 4px; text-align: center; padding: 12px 4px; }
 
   @media (max-width: 420px) {

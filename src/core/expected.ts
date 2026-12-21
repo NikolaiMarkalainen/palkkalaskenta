@@ -277,7 +277,7 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     if (!tp || !qty) return
     tp.qty = r4(tp.qty - qty)
     tp.total = r2(tp.qty * tp.rate)
-    lines.push({ kind: 'ylityoPerus', label: 'Ylityö perusosa', qty: r4(qty), rate: otRate, factor: 1, total: r2(qty * otRate), ref: '§ 29', certainty: 'oletus' })
+    lines.push({ kind: 'ylityoPerus', label: 'Ylityö perusosa', qty: r4(qty), rate: otRate, factor: 1, total: r2(qty * otRate), ref: '§ 29', certainty: sch.overtime.rule === '3vk' ? 'vahvistettu' : 'oletus' })
   }
   let overtimeWeeks: OvertimeWeek[] = []
   let overtimePeriods: OvertimePeriod[] = []

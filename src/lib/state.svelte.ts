@@ -16,7 +16,7 @@ profileQuery().subscribe((p) => {
 allShiftDates().subscribe((d) => (app.shiftDates = d))
 
 /** Näkymien yhteinen valinta: palkanmaksujakso (tyhjä = kuluva jakso). */
-export const ui = $state({ periodId: '', payslipId: '' })
+export const ui = $state({ periodId: '', payslipId: '', forecastDate: '' })
 
 export function periods(): Period[] {
   return listPeriods(app.shiftDates, app.profile.payRhythm, todayIso())

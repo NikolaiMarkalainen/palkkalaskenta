@@ -93,6 +93,7 @@
     <p class="small">
       Työaika {date(forecast.schedule.base.start)} – {date(forecast.schedule.base.end)}, {hm(forecast.expected.hours)} h tallennetuista vuoroista.
     </p>
+    <button class="slipbtn" onclick={() => { ui.forecastDate = nextPay.payDate; go('laskelmat') }}>Näytä ennustelaskelma ›</button>
   </Card>
 
   {#if results.length}
@@ -136,6 +137,7 @@
     background: var(--surface-2);
   }
   .compare div { display: flex; flex-direction: column; }
+  .slipbtn { margin-top: 10px; padding: 7px 12px; border: 1px solid currentColor; border-radius: 999px; background: none; color: inherit; font-weight: 700; font-size: 0.82rem; cursor: pointer; opacity: 0.9; }
   .forecast { font-size: 1.7rem; font-weight: 750; margin: 6px 0 2px; }
   .small { font-size: 0.82rem; opacity: 0.85; }
   .steps { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
