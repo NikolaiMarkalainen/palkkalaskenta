@@ -194,7 +194,7 @@ describe('§ 10: vuoro alkaa tai päättyy klo 24–06', () => {
   it('§ 10 ei kuulu bruttoon', () => {
     const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '04:30', '12:30')], profile: profile(), kta: 20 })
     expect(e.section10Amount).toBe(15)
-    expect(e.gross).toBe(122.48) // 8 h × 14,84 + 1,5 h yölisä
+    expect(e.gross).toBe(122.49) // 8 h × 14,84 + 1,5 h × 2,51 = 3,765 → 3,77 (puolikas ylöspäin)
     expect(e.gross).toBe(Math.round(e.lines.reduce((a, l) => a + l.total, 0) * 100) / 100)
   })
 })
@@ -335,5 +335,22 @@ describe('työvuoron pidennys (§ 31)', () => {
   it('siirretty vuoro ei ole pidennys; tulosteen TP ylitys näkyy vertailussa', () => {
     expect(extensionChecks([sh('08:00', '16:00', '04:55', '14:30')])).toEqual([])
     expect(extensionChecks([sh('13:40', '00:20', '14:50', '00:15', 1)]).map((x) => [x.minutes, x.due, x.recorded])).toEqual([[75, 2, 1]])
+  })
+})
+
+describe('laskelman pyöristys: kalenteripäivittäin, summat senttiin', () => {
+  const c = (v: number) => Math.round(Number((v * 100).toPrecision(12)))
+  it('yön yli -vuoron tunnit pyöristetään päiväkohtaisesti: 13:40–00:20 = 10,33 + 0,33 = 10,66 h', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '13:40', '00:20')], profile: profile() })
+    const tp = e.lines.find((l) => l.kind === 'tuntipalkka')!
+    expect(tp.qty).toBe(10.66)
+    expect(tp.total).toBe((c(10.33 * tp.rate) + c(0.33 * tp.rate)) / 100)
+    expect(e.hoursRounded).toBe(10.66)
+  })
+  it('saman päivän tunnit eri vuoroista lasketaan yhteen ennen pyöristystä (la 0,33 + 9,50 = 9,83 h)', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-05', '14:30', '00:20'), sh('2027-03-06', '14:30', '00:20')], profile: profile() })
+    const la = e.lines.find((l) => l.kind === 'la')!
+    expect(la.qty).toBe(9.83)
+    expect(la.total).toBe(c(9.83 * la.rate) / 100)
   })
 })

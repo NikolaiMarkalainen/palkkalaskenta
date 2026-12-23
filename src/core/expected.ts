@@ -67,6 +67,10 @@ export interface ExpectedPay {
   hoursRounded: number
   /** Poissaolotunnit (esim. sairaus) perusjaksolla */
   absenceHours: number
+  /** TES § 36:n mukaan tähän maksuun kuuluvat, mutta myöhemmin maksettavat jaksot (ks. schedule.tesDue) */
+  overtimeDueHere: OvertimePeriod[]
+  /** Ylityön tuntipalkka */
+  overtimeRate: number
   /** § 31 -pidennykset suunniteltuun vuoroon verrattuna */
   extensions: ExtensionCheck[]
   /** Karenssipäivien palkattomat sairaustunnit (§ 41) */
@@ -94,6 +98,8 @@ export interface Schedule {
   supplements: { start: string; end: string }
   overtime: { rule: 'vko'; limit: number } | { rule: '3vk'; limit: number; periods: { start: string; end: string }[]; contractHours?: number }
   payRhythm?: '2xkk' | '1xkk'
+  /** TES § 36:n mukaan tähän maksuun kuuluvat, myöhemmin maksettavat 3 vk jaksot */
+  tesDue?: { start: string; end: string }[]
 }
 
 export interface ExpectedOptions {
@@ -120,6 +126,8 @@ export function extraApplies(frequency: 'joka' | 'kk1' | 'kk2', payDate: string 
 }
 
 const r2 = (v: number) => Math.round(v * 100) / 100
+/** Senteiksi, puolikkaat ylöspäin ilman liukulukuvirhettä (1,255 → 126, ei 125) */
+const cents = (v: number) => Math.round(Number((v * 100).toPrecision(12)))
 const r4 = (v: number) => Math.round(v * 10000) / 10000
 
 export function addDays(date: string, n: number): string {
@@ -245,6 +253,8 @@ interface Acc {
   rate: number
   factor: number
   qty: number
+  /** Vuorokohtaisesti senttiin pyöristettyjen summien summa */
+  cents: number
   ref: string
   certainty: Certainty
 }
@@ -278,12 +288,24 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
   const isHourly = o.profile.payType === 'tunti'
 
   const acc = new Map<string, Acc>()
-  const put = (a: Omit<Acc, 'qty'>, qty: number) => {
+  const put = (a: Omit<Acc, 'qty' | 'cents'>, qty: number) => {
     if (!qty) return
     const key = `${a.kind}|${a.rate}|${a.factor}`
     const cur = acc.get(key)
-    if (cur) cur.qty += qty
-    else acc.set(key, { ...a, qty })
+    // Laskelma pyöristää jokaisen vuoron summan senttiin ja laskee ne yhteen (täsmää kaikkiin laskelmiin)
+    const c = cents(qty * a.rate * a.factor)
+    if (cur) {
+      cur.qty += qty
+      cur.cents += c
+    } else acc.set(key, { ...a, qty, cents: c })
+  }
+  const dayAcc = new Map<string, { a: Omit<Acc, 'qty' | 'cents'> | (Omit<Acc, 'qty' | 'cents' | 'kind'> & { kind: 'tunnit' }); hours: number }>()
+  const putDay = (a: Omit<Acc, 'qty' | 'cents'> | (Omit<Acc, 'qty' | 'cents' | 'kind'> & { kind: 'tunnit' }), date: string, h: number | undefined) => {
+    if (!h) return
+    const key = `${a.kind}|${date}|${a.rate}|${a.factor}`
+    const cur = dayAcc.get(key)
+    if (cur) cur.hours += h
+    else dayAcc.set(key, { a, hours: h })
   }
   const rates = (date: string) => {
     const base = baseHourly(o.profile, date)
@@ -323,29 +345,33 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
       }
       continue
     }
-    // Koulutus (K) on työaikaa: aikapalkka ilman vuorolisiä (§ 48), laskelmalla tasopalkkarivillä
+    // Koulutus (K) on työaikaa: aikapalkka ilman vuorolisiä (§ 48), laskelmalla tasopalkkarivillä.
+    // Tunnit pyöristetään kalenteripäivittäin: 13:40–00:20 = 10,33 + 0,33 = 10,66 h (ei 10,67).
     hours += total
-    hoursRounded += q(total)
-    if (isHourly) put({ kind: 'tuntipalkka', label: 'Tuntipalkka', rate: base, factor: 1, ref: '§ 25', certainty: 'varma' }, q(total))
-    if (o.profile.trainingBonus) put({ kind: 'koulutus', label: 'Koulutuslisä', rate: TRAINING_BONUS_EUR_H, factor: 1, ref: '§ 25', certainty: 'varma' }, q(total))
+    for (const part of splitShift(s).byDay) {
+      if (isHourly) putDay({ kind: 'tuntipalkka', label: 'Tuntipalkka', rate: base, factor: 1, ref: '§ 25', certainty: 'varma' }, part.date, part.total)
+      if (o.profile.trainingBonus) putDay({ kind: 'koulutus', label: 'Koulutuslisä', rate: TRAINING_BONUS_EUR_H, factor: 1, ref: '§ 25', certainty: 'varma' }, part.date, part.total)
+      putDay({ kind: 'tunnit', label: '', rate: 0, factor: 0, ref: '', certainty: 'varma' }, part.date, part.total)
+    }
   }
 
   // Lisät ja korotukset
   let firstRate: number | undefined
   for (const s of supShifts) {
     if (s.absence) continue // poissaolosta ja koulutuksesta ei vuorolisiä
-    const h = splitShift(s).hours
     const { base, sup } = rates(s.date)
     firstRate ??= base
-    put({ kind: 'su', label: 'Sunnuntaikorotus 100 %', rate: base, factor: 1, ref: '§ 30', certainty: 'varma' }, q(h.su ?? 0))
-    put({ kind: 'erla', label: 'Erityislauantaikorotus 50 %', rate: base, factor: 0.5, ref: '§ 30', certainty: 'varma' }, q(h.erla ?? 0))
-    put({ kind: 'ilta', label: 'Iltatyölisä', rate: sup.ilta, factor: 1, ref: '§ 27', certainty: 'varma' }, q(h.ilta ?? 0))
-    put({ kind: 'yo', label: 'Yötyölisä', rate: sup.yo, factor: 1, ref: '§ 27', certainty: 'varma' }, q(h.yo ?? 0))
-    put({ kind: 'la', label: 'Lauantailisä', rate: sup.la, factor: 1, ref: '§ 28', certainty: 'varma' }, q(h.la ?? 0))
-    put({ kind: 'suIlta', label: 'Iltatyölisä sunnuntai', rate: sup.ilta, factor: 2, ref: '§ 27, § 30', certainty: 'vahvistettu' }, q(h.suIlta ?? 0))
-    put({ kind: 'suYo', label: 'Yötyölisä sunnuntai', rate: sup.yo, factor: 2, ref: '§ 27, § 30', certainty: 'vahvistettu' }, q(h.suYo ?? 0))
-    put({ kind: 'erlaIlta', label: 'Iltatyölisä erityislauantai', rate: sup.ilta, factor: 1.5, ref: '§ 27, § 30', certainty: 'oletus' }, q(h.erlaIlta ?? 0))
-    put({ kind: 'erlaYo', label: 'Yötyölisä erityislauantai', rate: sup.yo, factor: 1.5, ref: '§ 27, § 30', certainty: 'oletus' }, q(h.erlaYo ?? 0))
+    for (const { date: d, hours: h } of splitShift(s).byDay) {
+      putDay({ kind: 'su', label: 'Sunnuntaikorotus 100 %', rate: base, factor: 1, ref: '§ 30', certainty: 'varma' }, d, h.su)
+      putDay({ kind: 'erla', label: 'Erityislauantaikorotus 50 %', rate: base, factor: 0.5, ref: '§ 30', certainty: 'varma' }, d, h.erla)
+      putDay({ kind: 'ilta', label: 'Iltatyölisä', rate: sup.ilta, factor: 1, ref: '§ 27', certainty: 'varma' }, d, h.ilta)
+      putDay({ kind: 'yo', label: 'Yötyölisä', rate: sup.yo, factor: 1, ref: '§ 27', certainty: 'varma' }, d, h.yo)
+      putDay({ kind: 'la', label: 'Lauantailisä', rate: sup.la, factor: 1, ref: '§ 28', certainty: 'varma' }, d, h.la)
+      putDay({ kind: 'suIlta', label: 'Iltatyölisä sunnuntai', rate: sup.ilta, factor: 2, ref: '§ 27, § 30', certainty: 'vahvistettu' }, d, h.suIlta)
+      putDay({ kind: 'suYo', label: 'Yötyölisä sunnuntai', rate: sup.yo, factor: 2, ref: '§ 27, § 30', certainty: 'vahvistettu' }, d, h.suYo)
+      putDay({ kind: 'erlaIlta', label: 'Iltatyölisä erityislauantai', rate: sup.ilta, factor: 1.5, ref: '§ 27, § 30', certainty: 'oletus' }, d, h.erlaIlta)
+      putDay({ kind: 'erlaYo', label: 'Yötyölisä erityislauantai', rate: sup.yo, factor: 1.5, ref: '§ 27, § 30', certainty: 'oletus' }, d, h.erlaYo)
+    }
     // Ylityötunneille osuva ilta-/yölisä korotetaan ylityöprosentilla (tuloste: Palkkalajitapahtumat)
     for (const x of s.otSupplements ?? []) {
       const kind = x.kind === 'ilta' ? 'ylityoIlta' : 'ylityoYo'
@@ -354,7 +380,12 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     }
   }
 
-  const lines: ExpectedLine[] = [...acc.values()].map((a) => ({ ...a, qty: r4(a.qty), total: r2(a.qty * a.rate * a.factor) }))
+  // Päiväkohtaiset tunnit: pyöristys kahteen desimaaliin ja summa senttiin kalenteripäivittäin (kuten laskelma)
+  for (const { a, hours: h } of dayAcc.values()) {
+    if (a.kind === 'tunnit') hoursRounded += q(h)
+    else put(a, q(h))
+  }
+  const lines: ExpectedLine[] = [...acc.values()].map(({ cents: c, ...a }) => ({ ...a, qty: r4(a.qty), total: c / 100 }))
 
   if (!isHourly) {
     const lp = levelPay(o.profile.region, o.profile.level, o.profile.step, sch.base.start)
@@ -372,8 +403,9 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     // Tuntipalkkaisella ylityön perusosa näkyy omana rivinään, ei tuntipalkassa
     if (!tp || !qty) return
     tp.qty = r4(tp.qty - qty)
-    tp.total = r2(tp.qty * tp.rate)
-    lines.push({ kind: 'ylityoPerus', label: 'Ylityö perusosa', qty: r4(qty), rate: otRate, factor: 1, total: r2(qty * otRate), ref: '§ 29', certainty: sch.overtime.rule === '3vk' ? 'vahvistettu' : 'oletus' })
+    const moved = cents(qty * otRate) / 100
+    tp.total = r2(tp.total - moved)
+    lines.push({ kind: 'ylityoPerus', label: 'Ylityö perusosa', qty: r4(qty), rate: otRate, factor: 1, total: moved, ref: '§ 29', certainty: sch.overtime.rule === '3vk' ? 'vahvistettu' : 'oletus' })
   }
   let overtimeWeeks: OvertimeWeek[] = []
   let overtimePeriods: OvertimePeriod[] = []
@@ -393,8 +425,8 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     if (isHourly) moveFromBase(r2(ot50) + r2(ot100))
     const f50 = isHourly ? 0.5 : 1.5
     const f100 = isHourly ? 1 : 2
-    if (ot50) lines.push({ kind: 'ylityo50', label: 'Ylityö 50 % (3 vk jakso)', qty: r2(ot50), rate: otRate, factor: f50, total: r2(r2(ot50) * otRate * f50), ref: '§ 29', certainty: 'varma' })
-    if (ot100) lines.push({ kind: 'ylityo100', label: 'Ylityö 100 % (3 vk jakso)', qty: r2(ot100), rate: otRate, factor: f100, total: r2(r2(ot100) * otRate * f100), ref: '§ 29', certainty: 'varma' })
+    if (ot50) lines.push({ kind: 'ylityo50', label: 'Ylityö 50 % (3 vk jakso)', qty: r2(ot50), rate: otRate, factor: f50, total: cents(r2(ot50) * otRate * f50) / 100, ref: '§ 29', certainty: 'varma' })
+    if (ot100) lines.push({ kind: 'ylityo100', label: 'Ylityö 100 % (3 vk jakso)', qty: r2(ot100), rate: otRate, factor: f100, total: cents(r2(ot100) * otRate * f100) / 100, ref: '§ 29', certainty: 'varma' })
   }
 
   for (const x of o.profile.extras ?? []) {
@@ -412,6 +444,8 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     hourlyRate: firstRate ?? baseHourly(o.profile, sch.base.start) ?? 0,
     overtimeWeeks,
     overtimePeriods,
+    overtimeDueHere: sch.overtime.rule === '3vk' ? periodOvertime(o.shifts, sch.tesDue ?? [], sch.overtime.limit, sch.overtime.contractHours).filter((p) => p.overtime > 0) : [],
+    overtimeRate: otRate,
     section10: s10,
     absenceHours: r4(absenceHours),
     karenssi: karenssiHours,

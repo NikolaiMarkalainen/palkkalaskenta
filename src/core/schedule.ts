@@ -35,6 +35,11 @@ export interface PaySchedule {
   overtime: OvertimeRule
   /** Työaika, jolta vuorot tarvitaan (lisät + ylityön koko viikot/jaksot) */
   needed: Range
+  /**
+   * 3 vk jaksot, joiden ylityö TES § 36:n mukaan kuuluisi tähän maksuun (10 pv laskenta-aika + seuraava
+   * maksupäivä), mutta jotka työnantajan käytännössä (jakson päättymispuolikuu) maksetaan myöhemmin
+   */
+  tesDue: Range[]
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -84,7 +89,8 @@ export function payScheduleFor(
     const range = { start: p.start, end: p.end }
     // Ylityö 3 vk jaksoista, jotka päättyvät tällä puolikuulla
     const periods = threeWeekPeriodsEnding(range.start, range.end, profile.periodAnchor)
-    return { payDate, payRhythm, base: range, supplements: range, overtime: ot(periods), needed: union(range, periods) }
+    const tesDue = dueHere(payDate, payRhythm, profile.periodAnchor, periods)
+    return { payDate, payRhythm, base: range, supplements: range, overtime: ot(periods), needed: union(range, [...periods, ...tesDue]), tesDue }
   }
 
   // 1×/kk
@@ -92,7 +98,15 @@ export function payScheduleFor(
   const supplements = { start: `${prevEnd.slice(0, 8)}16`, end: `${ym(payDate)}-15` }
   const base = profile.payType === 'kk' ? monthRange(y, m) : supplements
   const periods = threeWeekPeriodsEnding(supplements.start, supplements.end, profile.periodAnchor)
-  return { payDate, payRhythm, base, supplements, overtime: ot(periods), needed: union(supplements, periods) }
+  const tesDue = dueHere(payDate, payRhythm, profile.periodAnchor, periods)
+  return { payDate, payRhythm, base, supplements, overtime: ot(periods), needed: union(supplements, [...periods, ...tesDue]), tesDue }
+}
+
+/** Jaksot, joiden TES § 36 -eräpäivä on tämä maksupäivä, mutta joita ei makseta tässä */
+function dueHere(payDate: string, rhythm: Profile['payRhythm'], anchor: string, paidHere: Range[]): Range[] {
+  return threeWeekPeriodsEnding(addDays(payDate, -60), payDate, anchor).filter(
+    (p) => tesDueDate(p.end, rhythm) === payDate && !paidHere.some((x) => x.start === p.start),
+  )
 }
 
 function union(r: Range, extra: Range[]): Range {

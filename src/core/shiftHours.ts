@@ -26,6 +26,8 @@ export interface ShiftSplit {
   overnight: boolean
   /** Päivät, joihin vuoro osuu (esim. pyhäpäivän nimi näkymää varten) */
   days: { date: string; name?: string }[]
+  /** Tunnit kalenteripäivittäin (sama järjestys kuin days); laskelma pyöristää päiväkohtaisesti */
+  byDay: { date: string; hours: Hours; total: number }[]
 }
 
 const toMin = (hhmm: string) => {
@@ -51,13 +53,18 @@ export function splitShift({ date, start, end }: ShiftTimes): ShiftSplit {
   const s = toMin(start)
   const len = shiftMinutes(start, end)
   const minutes: Partial<Record<HourCategory, number>> = {}
-  const add = (k: HourCategory) => (minutes[k] = (minutes[k] ?? 0) + 1)
+  const perDay: Partial<Record<HourCategory, number>>[] = [{}, {}]
+  let dayIdx = 0
+  const add = (k: HourCategory) => {
+    minutes[k] = (minutes[k] ?? 0) + 1
+    perDay[dayIdx][k] = (perDay[dayIdx][k] ?? 0) + 1
+  }
 
   const infos = [dayInfo(date), dayInfo(addDaysIso(date, 1))]
 
   for (let i = 0; i < len; i++) {
     const abs = s + i
-    const dayIdx = abs >= 1440 ? 1 : 0
+    dayIdx = abs >= 1440 ? 1 : 0
     const tod = abs % 1440
     const info = infos[dayIdx]
     const evening = tod >= 18 * 60 && tod < 22 * 60
@@ -88,5 +95,14 @@ export function splitShift({ date, start, end }: ShiftTimes): ShiftSplit {
   const days = [{ date, name: infos[0].name }]
   if (overnight) days.push({ date: addDaysIso(date, 1), name: infos[1].name })
 
-  return { hours, total: len / 60, overnight, days }
+  const toHours = (m: Partial<Record<HourCategory, number>>) => {
+    const h: Hours = {}
+    for (const [k, v] of Object.entries(m)) h[k as HourCategory] = v / 60
+    return h
+  }
+  const firstLen = Math.min(len, 1440 - s)
+  const byDay = [{ date, hours: toHours(perDay[0]), total: firstLen / 60 }]
+  if (overnight) byDay.push({ date: addDaysIso(date, 1), hours: toHours(perDay[1]), total: (len - firstLen) / 60 })
+
+  return { hours, total: len / 60, overnight, days, byDay }
 }

@@ -1,6 +1,7 @@
 // Palkkaerien jaksot maksupäivän mukaan.
 import { describe, expect, it } from 'vitest'
 import { payDatesBetween, payScheduleFor, tesDueDate, threeWeekPeriodOf, threeWeekPeriodsEnding } from './schedule'
+import { profile } from './testProfile'
 
 const ANCHOR = '2025-12-01' // maanantai
 const hourly2x = { payType: 'tunti' as const, payRhythm: '2xkk' as const, periodAnchor: ANCHOR }
@@ -119,4 +120,19 @@ describe('seuraavat maksupäivät', async () => {
     expect(upcomingPayDates('2026-12-15', '2xkk', ['2026-12-15'])[0]).toBe('2026-12-31')
   })
   it('1×/kk', () => expect(upcomingPayDates('2027-03-05', '1xkk', [], 2)).toEqual(['2027-03-31', '2027-04-30']))
+})
+
+describe('TES § 36: tähän maksuun kuuluva, myöhemmin maksettava jakso (tesDue)', () => {
+  const p = profile()
+  it('jakso päättyy su 1.11. (toisella puolikuulla) → TES:n mukaan maksu 13.11., käytännössä 30.11.', () => {
+    expect(payScheduleFor('2026-11-13', p).tesDue).toEqual([{ start: '2026-10-12', end: '2026-11-01' }])
+    expect(payScheduleFor('2026-11-30', p).tesDue).toEqual([])
+    expect(payScheduleFor('2026-11-30', p).overtime).toMatchObject({ periods: [{ start: '2026-10-12', end: '2026-11-01' }] })
+  })
+  it('jakso, joka maksetaan ajallaan, ei ole tesDue', () => {
+    expect(payScheduleFor('2026-10-30', p).tesDue).toEqual([])
+  })
+  it('tarvittavat vuorot kattavat myös tesDue-jakson', () => {
+    expect(payScheduleFor('2026-11-13', p).needed.start).toBe('2026-10-12')
+  })
 })

@@ -382,6 +382,26 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
     }
   }
 
+  // ---- § 36: jakso, jonka ylityö kuuluisi tähän maksuun, mutta työnantaja maksaa sen myöhemmin ----
+  for (const p of expected.overtimeDueHere ?? []) {
+    const rate = expected.overtimeRate
+    const amount = r2(p.ot50 * rate * 1.5 + p.ot100 * rate * 2)
+    const paidLabel = expected.schedule.payRhythm === '2xkk' ? 'jakson päättymispuolikuun maksussa' : 'myöhemmin'
+    checks.push({
+      id: `ajoitus-tes-${p.start}`,
+      group: 'ajoitus',
+      label: `Ylityöjakso ${dm(p.start)}–${dm(p.end)} kuuluisi tähän maksuun`,
+      detail: `${hm(p.overtime)} h ylityötä · noin ${eur(amount)} · TES:n mukaan ${dm(slip.payDate)}`,
+      expected: amount,
+      status: 'warn',
+      ref: '§ 36',
+      explanation:
+        `TES § 36: ylityökorvaukset lasketaan 10 päivän kuluessa jakson päättymisestä (${dm(p.end)}) ja maksetaan seuraavana palkanmaksupäivänä, eli ${dm(slip.payDate)}. ` +
+        `Jakson tunnit ${hm(p.hours)} h → ylityötä ${hm(p.overtime)} h. Työnantaja maksaa ylityön ${paidLabel}, joten se näkyy vasta seuraavalla laskelmalla. ` +
+        `Summa on arvio (perusosa + korotus). Tätä ei lasketa tämän laskelman erotukseen. Jos paikallisesti on sovittu toisin, tämä voi olla kunnossa: tarkista luottamusmieheltä.`,
+    })
+  }
+
   // ---- Mahdolliset saatavat: § 10 ----
   if (expected.section10.length) {
     const paidS10 = r2(sum(earnings.filter((l) => /varallaolo|§\s*10|klo\s*24/i.test(l.label)).map((l) => l.total)))
