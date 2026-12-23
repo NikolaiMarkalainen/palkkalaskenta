@@ -141,6 +141,9 @@
           <strong class={['num', { neg: cmp.diff < -0.1, pos: cmp.diff > 0.1 }]}>{signed(cmp.diff)}</strong>
         </div>
       </div>
+      {#if cmp.claims > 0}
+        <p class="hint">Odotettuun sisältyy {money(cmp.claims)} punaisia saatavia, joita laskelmalla ei ole. Laskelman omat rivit: ero {signed(Math.round((cmp.diff + cmp.claims) * 100) / 100)}.</p>
+      {/if}
       <div class="counts">
         {#if cmp.counts.err}<StatusBadge status="err" label="{cmp.counts.err} poikkeama{cmp.counts.err > 1 ? 'a' : ''}" />{/if}
         {#if cmp.counts.warn}<StatusBadge status="warn" label="{cmp.counts.warn} tarkistettavaa" />{/if}

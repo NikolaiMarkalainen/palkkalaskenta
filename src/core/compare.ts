@@ -29,10 +29,13 @@ export interface Check {
 
 export interface Comparison {
   checks: Check[]
+  /** Odotettu brutto: laskelman palkkaerät + punaiset saatavat (claims) */
   expectedGross: number
   paidGross: number
-  /** Maksettu − odotettu, € (vain palkkaerät) */
+  /** Maksettu − odotettu, € (punaiset saatavat mukana: ne ovat puuttuvaa palkkaa) */
   diff: number
+  /** Punaisten saatavien (esim. toteutumaton pitkä viikonloppu) puuttuva määrä, € */
+  claims: number
   status: CheckStatus
   counts: Record<CheckStatus, number>
 }
@@ -464,7 +467,9 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
     })
   }
 
-  const expectedGross = r2(expected.gross)
+  // Punaiset saatavat (laskelmalta puuttuva korvaus) kuuluvat odotettuun palkkaan; keltaiset ovat tulkinnanvaraisia
+  const claims = r2(checks.filter((c) => c.group === 'saatavat' && c.status === 'err' && !c.info).reduce((a, c) => a + Math.max(0, -(c.diff ?? 0)), 0))
+  const expectedGross = r2(expected.gross + claims)
   const paidGross = slip.gross
   const counts = { ok: 0, warn: 0, err: 0 }
   for (const c of checks) if (!c.info) counts[c.status]++
@@ -472,6 +477,7 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
     checks,
     expectedGross,
     paidGross,
+    claims,
     diff: r2(paidGross - expectedGross),
     status: checks.reduce<CheckStatus>((a, c) => worst(a, c.status), 'ok'),
     counts,

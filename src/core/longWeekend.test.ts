@@ -81,7 +81,7 @@ describe('pitkä viikonloppu tarkistuksessa', () => {
   it('asetuksista pois → ei tarkistusta', () => {
     expect(expectedPay({ period, shifts, profile: profile({ longWeekend: false }) }).longWeekends).toEqual([])
   })
-  it('mahdollinen saatava; kunnossa, jos laskelmalla on pitkän viikonlopun korvaus; ei vaikuta erotukseen', () => {
+  it('mahdollinen saatava; kunnossa, jos laskelmalla on pitkän viikonlopun korvaus; puuttuva korvaus lisätään odotettuun (ero negatiivinen)', () => {
     const e = expectedPay({ period, shifts, profile: profile() })
     const amount = e.longWeekends[0].amount
     const slip = (extra: { label: string; total: number }[]): ParsedPayslip =>
@@ -90,5 +90,10 @@ describe('pitkä viikonloppu tarkistuksessa', () => {
     expect(without).toMatchObject({ status: 'err', group: 'saatavat', expected: amount, paid: 0 })
     const withPay = compare(e, slip([{ label: 'Pitkä viikonloppu korvaus', total: amount }])).checks.find((c) => c.id === 'saatava-pitkavkl-2027-01-29')!
     expect(withPay.status).toBe('ok')
+    const c = compare(e, { ...slip([]), gross: e.gross } as ParsedPayslip)
+    expect(c.claims).toBeCloseTo(amount, 2)
+    expect(c.expectedGross).toBeCloseTo(e.gross + amount, 2)
+    expect(c.diff).toBeCloseTo(-amount, 2)
+    expect(compare(e, slip([{ label: 'Pitkä viikonloppu korvaus', total: amount }])).claims).toBe(0)
   })
 })
