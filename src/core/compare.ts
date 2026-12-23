@@ -433,13 +433,14 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
       expected: m.amount,
       paid,
       diff: r2(paid - m.amount),
-      status: paid >= m.amount - 0.01 ? 'ok' : 'warn',
+      // Toteutumaton pitkä viikonloppu on maksettava korvaus → punainen, jos laskelmalla ei ole sitä
+      status: paid >= m.amount - 0.01 ? 'ok' : 'err',
       ref: '§ 16, § 51',
       explanation:
         `TES § 16: vähintään neljän viikon välein annetaan vapaaksi pitkä viikonloppu perjantaista klo 18 maanantaihin klo 06. ` +
         `Edellinen vapaa pitkä viikonloppu tulosteiden mukaan alkoi ${dm(m.previousFree)}, eikä seuraavien neljän viikonlopun aikana ollut vapaata. ` +
         `Toteutumatta jääneestä maksetaan 50 %:lla korotettu tuntipalkka niiltä tunneilta, joilla pitkä viikonloppu ei toteutunut: ${hm(m.hours)} h × ${eur(m.rate)} × 50 % = ${eur(m.amount)}. ` +
-        `Jos työvuorolistaan oli suunniteltu jokin muu pitkä viikonloppu, korvaus määräytyy sen mukaan; paikallisesti tai kertaluonteisesti on myös voitu sopia toisin. Tätä ei lasketa erotukseen.`,
+        `Korvaus puuttuu laskelmalta: pyydä se palkanlaskennasta tai luottamusmieheltä. Jos työvuorolistaan oli suunniteltu jokin muu pitkä viikonloppu, korvaus määräytyy sen mukaan; paikallisesti tai kertaluonteisesti on myös voitu sopia toisin. Tätä ei lasketa erotukseen.`,
     })
   }
 

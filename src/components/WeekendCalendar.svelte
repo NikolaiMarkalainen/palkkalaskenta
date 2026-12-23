@@ -83,12 +83,13 @@
   .t { white-space: nowrap; }
   .what { flex-basis: 100%; overflow-wrap: anywhere; min-width: 0; font-size: 0.7rem; font-weight: 400; color: var(--ink-3); }
   .sh.hit { color: var(--ink); font-weight: 600; background: var(--warn-soft); border-radius: 4px; padding: 0 3px; }
+  .row.missed .sh.hit { background: var(--surface); color: var(--err); }
   .sh.abs { color: var(--ink-3); font-style: italic; }
   .res { align-self: center; font-size: 0.78rem; }
   .ok { color: var(--ok); }
   .row.free .cell { background: var(--ok-soft); border-color: transparent; }
-  .row.missed .cell { border-color: var(--warn); }
-  .row.missed .lbl, .row.missed .res { color: var(--warn); font-weight: 600; }
+  .row.missed .cell { border-color: var(--err); background: var(--err-soft); }
+  .row.missed .lbl, .row.missed .res { color: var(--err); font-weight: 600; }
   .note { margin: 6px 0 0; font-size: 0.76rem; }
   @media (max-width: 420px) {
     .wk { font-size: 0.76rem; }

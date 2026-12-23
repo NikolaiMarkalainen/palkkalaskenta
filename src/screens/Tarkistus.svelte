@@ -51,6 +51,7 @@
   const karenssi = $derived(result.expected.karenssi ?? [])
   const waived = $derived(result.expected.karenssiWaived ?? [])
   const exempt = (d: string) => saveProfile({ ...$state.snapshot(app.profile), karenssiExempt: [...new Set([...(app.profile.karenssiExempt ?? []), d])].sort() })
+  const hideSection10 = () => saveProfile({ ...$state.snapshot(app.profile), section10: false })
   const unexempt = (d: string) => saveProfile({ ...$state.snapshot(app.profile), karenssiExempt: (app.profile.karenssiExempt ?? []).filter((x) => x !== d) })
 
   // Valitsimen tilat: kunkin laskelman vertailu kaikilla tallennetuilla vuoroilla
@@ -104,6 +105,12 @@
                 </div>
               {/if}
               <p>{c.explanation ?? 'Täsmää.'}</p>
+              {#if c.id === 'saatava-s10'}
+                <div class="dismiss">
+                  <button class="btn small-btn" onclick={hideSection10}>Älä näytä tätä enää</button>
+                  <span class="subtle">Esim. jos teillä on paikallinen sopimus. Saat sen takaisin: Asetukset → Palkkaperusteet.</span>
+                </div>
+              {/if}
               {#if c.id.startsWith('saatava-pitkavkl-')}
                 {@render weekendCal(c.id.slice('saatava-pitkavkl-'.length))}
               {/if}
@@ -296,6 +303,8 @@
   .tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 99px; font-size: 0.72rem; font-weight: 600; background: var(--line); color: var(--ink-2); vertical-align: 1px; }
   .err-title { color: var(--err); }
   .warn-title { color: var(--warn); }
+  .dismiss { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+  .dismiss .subtle { font-size: 0.78rem; }
   .karenssi { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .karenssi li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .small-btn { padding: 6px 12px; font-size: 0.85rem; }

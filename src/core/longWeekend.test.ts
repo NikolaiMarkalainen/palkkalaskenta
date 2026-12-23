@@ -87,7 +87,7 @@ describe('pitkä viikonloppu tarkistuksessa', () => {
     const slip = (extra: { label: string; total: number }[]): ParsedPayslip =>
       ({ payDate: '2027-02-15', lines: [...e.lines.map((l) => ({ code: '', label: l.label, kind: l.kind, qty: l.qty, rate: l.rate, total: l.total })), ...extra.map((x) => ({ code: '99999', kind: 'muu', qty: 1, rate: x.total, ...x }))] }) as unknown as ParsedPayslip
     const without = compare(e, slip([])).checks.find((c) => c.id === 'saatava-pitkavkl-2027-01-29')!
-    expect(without).toMatchObject({ status: 'warn', group: 'saatavat', expected: amount, paid: 0 })
+    expect(without).toMatchObject({ status: 'err', group: 'saatavat', expected: amount, paid: 0 })
     const withPay = compare(e, slip([{ label: 'Pitkä viikonloppu korvaus', total: amount }])).checks.find((c) => c.id === 'saatava-pitkavkl-2027-01-29')!
     expect(withPay.status).toBe('ok')
   })
