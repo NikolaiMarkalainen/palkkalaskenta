@@ -191,6 +191,11 @@ describe('§ 10: vuoro alkaa tai päättyy klo 24–06', () => {
     expect(expectedPay({ period, shifts, profile: profile(), kta: 17.65 }).section10Amount).toBe(16.18)
     expect(expectedPay({ period, shifts, profile: profile() }).section10Amount).toBeUndefined()
   })
+  it('§ 10 -tarkistuksen voi kytkeä pois asetuksista', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '04:30', '12:30')], profile: profile({ section10: false }), kta: 20 })
+    expect(e.section10).toEqual([])
+    expect(e.section10Amount).toBeUndefined()
+  })
   it('§ 10 ei kuulu bruttoon', () => {
     const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '04:30', '12:30')], profile: profile(), kta: 20 })
     expect(e.section10Amount).toBe(15)

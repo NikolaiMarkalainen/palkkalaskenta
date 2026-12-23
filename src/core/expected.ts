@@ -443,7 +443,7 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     lines.push({ kind: 'muu', label: x.name, qty: 1, rate: x.amount, factor: 1, total: r2(x.amount), ref: 'oma', certainty: 'varma', extra: { id: x.id, code: x.code } })
   }
 
-  const s10 = section10(baseShifts.filter((s) => !s.absence))
+  const s10 = o.profile.section10 === false ? [] : section10(baseShifts.filter((s) => !s.absence))
   const s10h = s10.reduce((a, x) => a + Math.round(x.hours * 60), 0) / 60 // täsmälliset minuutit
   return {
     lines,

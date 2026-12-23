@@ -126,6 +126,8 @@ export interface Profile {
   employmentStart?: string
   /** false = karenssipäivää ei sovelleta lainkaan (esim. paikallinen sopimus). Oletus: TES § 41 */
   karenssi?: boolean
+  /** false = TES § 10 -tarkistus (vuoro alkaa tai päättyy klo 24–06) pois, esim. paikallinen sopimus */
+  section10?: boolean
   /** Sairauksien alkupäivät, joilta karenssia ei lasketa (työtapaturma, Kelan päiväraha alkanut tms.) */
   karenssiExempt?: string[]
   payRhythm: '2xkk' | '1xkk'

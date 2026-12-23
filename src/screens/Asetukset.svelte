@@ -227,6 +227,17 @@
       {/if}
 
       <label class="toggle">
+        <input type="checkbox" checked={p.section10 !== false} onchange={(e) => (p.section10 = e.currentTarget.checked ? undefined : false)} />
+        <span>
+          <strong>Vuoro alkaa tai päättyy klo 24–06 (TES § 10)</strong>
+          <span class="subtle">
+            Tarkistus näyttää mahdollisena saatavana korvauksen (½ KTA) vuoroista, jotka alkavat tai päättyvät klo 24–06.
+            Poista valinta, jos teillä on paikallinen sopimus, jonka mukaan tätä ei makseta.
+          </span>
+        </span>
+      </label>
+
+      <label class="toggle">
         <input type="checkbox" bind:checked={p.trainingBonus} />
         <span>
           <strong>Koulutuslisä</strong>
