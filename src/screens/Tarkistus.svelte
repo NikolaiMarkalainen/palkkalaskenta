@@ -1,12 +1,13 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
   import WeekendCalendar from '../components/WeekendCalendar.svelte'
+  import ShiftWeeks from '../components/ShiftWeeks.svelte'
   import PayShifts from '../components/PayShifts.svelte'
   import SourceFiles from '../components/SourceFiles.svelte'
   import PayslipPicker, { type PickerItem } from '../components/PayslipPicker.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
   import { checkPay } from '../core/check'
-  import { addDays } from '../core/expected'
+  import { addDays, mondayOf } from '../core/expected'
   import type { Check, CheckGroup } from '../core/compare'
   import { periodOf, todayIso } from '../core/periods'
   import { date, hm, money, signed } from '../lib/format'
@@ -68,12 +69,57 @@
   )
 
   let open = $state<string | null>(null)
+
+  // Kalenterit tarkistuksiin
+  const otLimit = $derived(app.profile.overtimeLimit || 120)
+  const extRange = () => {
+    const ds = (result.expected?.extensions ?? []).map((x) => x.date).sort()
+    // Koko viikot (ma–su), jotta päivän vuoro näkyy viikon muiden vuorojen keskellä
+    return ds.length ? { from: mondayOf(ds[0]), to: addDays(mondayOf(ds.at(-1)!), 6) } : undefined
+  }
+  const extMarks = () =>
+    Object.fromEntries(
+      (result.expected?.extensions ?? []).map((x) => [x.date, `suunn. ${x.planned.start}–${x.planned.end}, +${hm(x.minutes / 60)} h`]),
+    )
+  const OT_LINES = new Set(['era-ylityo50', 'era-ylityo100', 'era-ylityoPerus'])
+  function otPeriodsFor(c: Check): { start: string; end: string }[] {
+    const e = result.expected
+    if (!e) return []
+    const all = [...(e.overtimePeriods ?? []), ...(e.overtimeDueHere ?? [])]
+    const m = c.id.match(/^ajoitus-(?:tes-)?(\d{4}-\d{2}-\d{2})$/)
+    if (m) return [all.find((p) => p.start === m[1]) ?? { start: m[1], end: addDays(m[1], 20) }]
+    if (OT_LINES.has(c.id)) return e.overtimePeriods ?? []
+    return []
+  }
   const range = (r: { start: string; end: string }) => `${date(r.start)} – ${date(r.end)}`
 </script>
 
 {#snippet weekendCal(friday: string)}
   {#each (result.expected.longWeekends ?? []).filter((m) => m.friday === friday) as m (m.friday)}
     <WeekendCalendar shifts={$shiftsQ ?? []} from={m.previousFree} to={m.friday} />
+  {/each}
+{/snippet}
+
+<!-- Vuorot viikkokalenterissa: § 31 pidennykset ja § 29 3 vk ylityöjaksot -->
+{#snippet shiftCal(c: Check)}
+  {#if c.id === 'saatava-pidennys' && extRange()}
+    <ShiftWeeks
+      shifts={$shiftsQ ?? []}
+      from={extRange()!.from}
+      to={extRange()!.to}
+      marks={extMarks()}
+      note="Korostettu päivä: vuoroa pidennettiin suunnitellusta (Suunnitellut-sarake → toteutunut). Pidennys ≥ 20 min = +1 h palkka, yli 1 h = +2 h."
+    />
+  {/if}
+  {#each otPeriodsFor(c) as p (p.start)}
+    <p class="calhead">3 vk jakso {date(p.start)} – {date(p.end)}</p>
+    <ShiftWeeks
+      shifts={$shiftsQ ?? []}
+      from={p.start}
+      to={p.end}
+      limit={otLimit}
+      note="Viikon tunnit ja kertymä jakson alusta. Ylityötä ovat tunnit, joilla jakson raja ylittyy (§ 29); poissaolot kuten sairaus luetaan työaikaan."
+    />
   {/each}
 {/snippet}
 
@@ -114,6 +160,7 @@
               {#if c.id.startsWith('saatava-pitkavkl-')}
                 {@render weekendCal(c.id.slice('saatava-pitkavkl-'.length))}
               {/if}
+              {@render shiftCal(c)}
             </div>
           {/if}
         </li>
@@ -311,4 +358,5 @@
   .karenssi { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .karenssi li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .small-btn { padding: 6px 12px; font-size: 0.85rem; }
+  .calhead { margin: 12px 0 0; font-size: 0.82rem; font-weight: 600; }
 </style>
