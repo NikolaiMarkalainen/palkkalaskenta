@@ -11,14 +11,15 @@ tasopalkka, ylityö, ilta-, yö- ja lauantailisät, sunnuntai- ja pyhäkorotukse
 
 | Mitä | Tiedosto |
 |---|---|
-| Vuorot | TyövuoroVelhon henkilökohtainen tuloste "Toteutuneet työvuorot" (PDF) |
+| Vuorot | TyövuoroVelhon henkilökohtainen tuloste "Toteutuneet työvuorot" tai "Suunnitellut työvuorot" (PDF) |
 | Palkkalaskelmat | Maventan palkkalaskelma (PDF) |
 | Verokortti | luvut syötetään käsin |
 
 Muita järjestelmiä ei vielä tunnisteta; vuoroja voi lisätä myös käsin.
 
 **Tila:** vuorot, asetukset ja PDF:t tallentuvat laitteelle (IndexedDB), ja varmuuskopion voi viedä ja tuoda.
-Vuorot näkyvät kuukausikalenterissa, ja TyövuoroVelhon "Toteutuneet työvuorot" -PDF:n voi tuoda suoraan.
+Vuorot näkyvät kuukausikalenterissa, ja TyövuoroVelhon "Toteutuneet työvuorot"- ja "Suunnitellut työvuorot" -PDF:t voi tuoda suoraan
+(toteutunut korvaa suunnitellun). Vuorot voi viedä kalenteriin (.ics tai Google CSV).
 Vuorot jaetaan automaattisesti ilta-, yö-, lauantai-, sunnuntai- ja pyhätunteihin.
 Palkkalaskelman (Maventa) PDF luetaan erä kerrallaan ja verrataan vuoroista laskettuun palkkaan: tunnit, tuntipalkka,
 lisät, sunnuntai- ja erityislauantaikorotukset, ylityö (viikko tai 3 viikon jakso maksurytmin mukaan),

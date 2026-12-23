@@ -69,7 +69,7 @@ export async function getShiftsBetween(from: string, to: string): Promise<Stored
 }
 
 export interface ShiftImport {
-  add: (ShiftInput & ShiftExtras & { code?: string; absence?: string })[]
+  add: (ShiftInput & ShiftExtras & { code?: string; absence?: string; source?: 'toteutunut' | 'suunniteltu' })[]
   /** Korvattavien (päällekkäisten) vuorojen id:t */
   remove: string[]
   /** Tallennetaan tuodut PDF:t jakson tiedostoiksi */
@@ -107,6 +107,7 @@ export async function importShifts({ add, remove, files = [] }: ShiftImport): Pr
         ...(s.extension ? { extension: s.extension } : {}),
         ...(s.otSupplements?.length ? { otSupplements: $plain(s.otSupplements) } : {}),
         ...(s.planned ? { planned: $plain(s.planned) } : {}),
+        ...(s.source === 'suunniteltu' ? { scheduled: true } : {}),
         source: 'velho' as const, id: newId(), createdAt: t, updatedAt: t,
       })),
     )
@@ -180,7 +181,7 @@ export async function rereadShiftFiles(): Promise<RereadResult> {
   result.updated = updates.length
 
   await importShifts({
-    add: chosen.map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned }) => ({ date, start, end, code, absence, callIn, extension, otSupplements, planned })),
+    add: chosen.map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source }) => ({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source })),
     remove: [...new Set(chosen.flatMap((r) => r.conflicts.map((c) => c.id)))],
   })
   await db.transaction('rw', db.shifts, db.files, async () => {

@@ -400,7 +400,7 @@
   <h2 class="section-title">Tuetut tiedostot</h2>
   <Card>
     <ul class="formats">
-      <li><strong>Vuorot:</strong> TyövuoroVelhon henkilökohtainen tuloste <em>Toteutuneet työvuorot</em> (PDF). Tuodaan Vuorot-sivulla.</li>
+      <li><strong>Vuorot:</strong> TyövuoroVelhon henkilökohtainen tuloste <em>Toteutuneet työvuorot</em> tai <em>Suunnitellut työvuorot</em> (PDF). Tuodaan Vuorot-sivulla.</li>
       <li><strong>Palkkalaskelmat:</strong> Maventan palkkalaskelma (PDF). Tuodaan Laskelmat-sivulla.</li>
       <li><strong>Verokortti:</strong> luvut syötetään käsin Verokortti-osiossa (tuloraja ja prosentit).</li>
     </ul>

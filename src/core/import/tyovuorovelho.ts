@@ -52,6 +52,8 @@ export interface DatedHours {
 export type TotalKey = 'total' | HourCategory
 
 export interface VelhoImport {
+  /** Tulosteen laji: "Toteutuneet työvuorot" (tehty, maksun peruste) tai "Suunnitellut työvuorot" (työvuorolista) */
+  kind: 'toteutunut' | 'suunniteltu'
   period: { start: string; end: string }
   shifts: ImportedShift[]
   /** Tulosteen "Maksuun"-rivin summat (tunteina) */
@@ -103,11 +105,11 @@ export function parseOvertimeSupplements(events: string[]): OvertimeSupplement[]
 
 export class NotVelhoError extends Error {
   constructor() {
-    super('Tiedosto ei näytä TyövuoroVelhon "Toteutuneet työvuorot" -tulosteelta. Vain TyövuoroVelhon henkilökohtainen tuloste (PDF) tunnistetaan.')
+    super('Tiedosto ei näytä TyövuoroVelhon "Toteutuneet työvuorot"- tai "Suunnitellut työvuorot" -tulosteelta. Vain TyövuoroVelhon henkilökohtainen tuloste (PDF) tunnistetaan.')
   }
 }
 
-const TITLE = /Toteutuneet työvuorot:\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/
+const TITLE = /(Toteutuneet|Suunnitellut) työvuorot:\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/
 const DAY = /^(ma|ti|ke|to|pe|la|su)\s+(\d{1,2})\.(\d{1,2})\.$/
 const RANGE = /^(@)?(\d{2}):(\d{2})-(\d{2}):(\d{2})([A-ZÅÄÖ]*)(?:\*(\S+))?$/
 const DURATION = /^(\d{1,3}):(\d{2})$/
@@ -157,7 +159,8 @@ export function parseVelho(items: TextItem[]): VelhoImport {
   const titleRow = all.find((r) => r.some((i) => TITLE.test(i.str)))
   const title = titleRow?.map((i) => i.str).join(' ').match(TITLE)
   if (!title) throw new NotVelhoError()
-  const [, d1, m1, y1, d2, m2, y2] = title.map(Number)
+  const kind: VelhoImport['kind'] = title[1] === 'Suunnitellut' ? 'suunniteltu' : 'toteutunut'
+  const [d1, m1, y1, d2, m2, y2] = title.slice(2).map(Number)
   const period = { start: iso(y1, m1, d1), end: iso(y2, m2, d2) }
 
   /** "19.12." → ISO-päivä jakson vuoden mukaan (vuodenvaihde huomioiden) */
@@ -201,7 +204,7 @@ export function parseVelho(items: TextItem[]): VelhoImport {
       continue
     }
     if (inEvents) {
-      if (/Ei lasketa|^Toteutuneet työvuorot/.test(text)) inEvents = false
+      if (/Ei lasketa|^(Toteutuneet|Suunnitellut) työvuorot/.test(text)) inEvents = false
       else {
         events.push(text)
         continue
@@ -217,6 +220,18 @@ export function parseVelho(items: TextItem[]): VelhoImport {
     const day = first.match(DAY)
     if (day) currentDate = lastDay = dateOf(Number(day[2]), Number(day[3]))
     else if (/^(vk|Edellinen|Yhteensä|Tavoite|Aikahyvitys|Maksuun|Työpv)/.test(first)) currentDate = undefined
+
+    // Suunniteltujen tulosteessa ei ole Maksuun-riviä: summat Yhteensä-riviltä (h:mm), Suunnitellut-sarake = kokonaistunnit
+    if (kind === 'suunniteltu' && first === 'Yhteensä') {
+      for (const it of row.slice(1)) {
+        const h = nearest(headers, it.x)
+        const v = duration(it.str)
+        if (!h || v === undefined) continue
+        const k = h.str === 'Suunnitellut' ? 'total' : h.str === 'Toteutuneet' ? undefined : TOTAL_HEADERS[h.str]
+        if (k) totals[k] = v
+      }
+      continue
+    }
 
     if (first === 'Maksuun') {
       for (const it of row.slice(1)) {
@@ -261,14 +276,15 @@ export function parseVelho(items: TextItem[]): VelhoImport {
     }
   }
 
-  // Vain Toteutuneet: suunniteltu ilman toteutunutta = ei tehty (esim. peruttu, TH)
-  const chosen = segments.filter((s) => s.col === 'toteutunut').sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
+  // Toteutuneet-tulosteesta vain Toteutuneet: suunniteltu ilman toteutunutta = ei tehty (esim. peruttu, TH).
+  // Suunniteltujen tulosteesta Suunnitellut-sarake (työvuorolista; korvautuu myöhemmin toteutuneilla).
+  const chosen = segments.filter((s) => s.col === kind).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
 
   // Yhdistä keskiyön kohdalta pilkotut osat: "...-24:00" päivänä D + "00:00-..." päivänä D+1
   const shifts = mergeMidnight(chosen)
   const planned = mergeMidnight(segments.filter((s) => s.col === 'suunniteltu').sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)))
   // Suunniteltu vuoro, joka osuu toteutuneen kanssa päällekkäin (täsmälleen yksi): pidennyksen vertailukohta
-  for (const s of shifts) {
+  for (const s of kind === 'toteutunut' ? shifts : []) {
     const [a, b] = span(s)
     const over = planned.filter((p) => {
       const [c, d] = span(p)
@@ -278,7 +294,7 @@ export function parseVelho(items: TextItem[]): VelhoImport {
   }
 
   const overtimeSupplements = parseOvertimeSupplements(events)
-  return { period, shifts, totals, skipped, overtime, callIn, extension, overtimeSupplements, overtimeTotal, callInTotal, events }
+  return { kind, period, shifts, totals, skipped, overtime, callIn, extension, overtimeSupplements, overtimeTotal, callInTotal, events }
 }
 
 /** Vuoron alku ja loppu minuutteina (päivästä riippumaton vertailuasteikko) */

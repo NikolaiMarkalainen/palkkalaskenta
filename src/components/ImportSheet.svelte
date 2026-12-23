@@ -72,7 +72,7 @@
     saving = true
     try {
       await importShifts({
-        add: chosen.map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned }) => ({ date, start, end, code, absence, callIn, extension, otSupplements, planned })),
+        add: chosen.map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source }) => ({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source })),
         remove: [...new Set(chosen.flatMap((r) => r.conflicts.map((c) => c.id)))],
         files: loaded.map((f) => ({ file: f.file, periodId: periodOf(f.parsed.period.start, app.profile.payRhythm).id, contentKey: printoutKey(f.parsed) })),
       })
@@ -104,7 +104,7 @@
       {#each loaded as f, fi (f.name + fi)}
         <div class="file">
           <div class="meta">
-            <strong>{date(f.parsed.period.start)} – {date(f.parsed.period.end)}</strong>
+            <strong>{f.parsed.kind === 'suunniteltu' ? 'Suunnitellut' : 'Toteutuneet'} työvuorot {date(f.parsed.period.start)} – {date(f.parsed.period.end)}</strong>
             <span class="subtle">
               {#if multi}{f.name} · {/if}{f.parsed.shifts.length} vuoroa{#if f.parsed.skipped.length} · {f.parsed.skipped.length} merkintää ohitettu (esim. {f.parsed.skipped[0].text}){/if}
             </span>
@@ -119,7 +119,7 @@
           {/if}
           {#if f.check.length}
             <div class={['verify', allOk(f.check) ? 'ok' : 'warn']}>
-              <strong>{allOk(f.check) ? '✓ Tuntijako täsmää tulosteen Maksuun-riviin' : '⚠ Tuntijako poikkeaa tulosteesta'}</strong>
+              <strong>{allOk(f.check) ? `✓ Tuntijako täsmää tulosteen ${f.parsed.kind === 'suunniteltu' ? 'Yhteensä' : 'Maksuun'}-riviin` : '⚠ Tuntijako poikkeaa tulosteesta'}</strong>
               <div class="totals">
                 {#each f.check as c (c.k)}
                   <span class={{ bad: !c.ok }}>{labels[c.k]} <b class="num">{hm(c.got)}</b>{#if !c.ok} (tuloste {hm(c.expected)}){/if}</span>
@@ -141,12 +141,14 @@
                   <span class="num">{r.start}–{r.end}</span>
                 </span>
                 <span class="code subtle">{r.code}{#if r.absence} · {absenceLabel(r.absence).toLowerCase()}{/if}{#if r.callIn} · hälytys {hm(r.callIn)} h{/if}</span>
-                <span class="st">{statusText[r.status]}</span>
+                <span class="st">{r.status === 'superseded' && r.source === 'suunniteltu' ? 'Toteutunut tallessa' : statusText[r.status]}</span>
               </label>
               {#if r.status === 'overlap'}
                 <span class="subtle conflict">Korvaa: {r.conflicts.map((c) => `${day(c.date)} ${c.start}–${c.end}`).join(', ')}</span>
               {:else if r.status === 'superseded'}
-                <span class="subtle conflict">Uudemmassa tulosteessa eri aika, ei tuoda ({loaded[r.file].name})</span>
+                <span class="subtle conflict">
+                  {r.source === 'suunniteltu' ? 'Toteutunut vuoro on jo tallessa eri ajalla: suunniteltua ei tuoda' : `Uudemmassa tulosteessa eri aika, ei tuoda (${loaded[r.file].name})`}
+                </span>
               {/if}
             </li>
           {/each}

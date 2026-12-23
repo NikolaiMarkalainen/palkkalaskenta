@@ -4,9 +4,9 @@ import { dedupeByPayDate, interval, planShiftImport, verifyTotals, type ParsedFi
 import type { ImportedShift, VelhoImport } from './tyovuorovelho'
 
 const s = (date: string, start: string, end: string, code = 'A'): ImportedShift => ({ date, start, end, code, source: 'toteutunut' })
-const file = (name: string, start: string, end: string, shifts: ImportedShift[], totals: VelhoImport['totals'] = {}): ParsedFile => ({
+const file = (name: string, start: string, end: string, shifts: ImportedShift[], totals: VelhoImport['totals'] = {}, kind: VelhoImport['kind'] = 'toteutunut'): ParsedFile => ({
   name,
-  parsed: { period: { start, end }, shifts, totals, skipped: [], overtime: [], callIn: [], extension: [], overtimeSupplements: [], events: [] },
+  parsed: { kind, period: { start, end }, shifts, totals, skipped: [], overtime: [], callIn: [], extension: [], overtimeSupplements: [], events: [] },
 })
 const view = (rows: ReturnType<typeof planShiftImport>) => rows.map((r) => `${r.date} ${r.start}-${r.end} f${r.file} ${r.status}${r.include ? '' : ' (ei)'}`)
 
@@ -16,6 +16,37 @@ describe('interval', () => {
     expect(b - a).toBe(480)
     const [c] = interval({ date: '2027-03-06', start: '05:00', end: '13:00' })
     expect(c).toBeLessThan(b)
+  })
+})
+
+describe('suunnitellut vs toteutuneet', () => {
+  const plan = (date: string, start: string, end: string): ImportedShift => ({ date, start, end, code: 'P', source: 'suunniteltu' })
+  it('toteutunut voittaa suunnitellun, vaikka suunniteltujen jakso alkaa myöhemmin', () => {
+    const r = planShiftImport(
+      [
+        file('tehty.pdf', '2027-03-01', '2027-03-15', [s('2027-03-14', '08:00', '17:00')]),
+        file('lista.pdf', '2027-03-08', '2027-03-28', [plan('2027-03-14', '08:00', '16:00'), plan('2027-03-20', '08:00', '16:00')], {}, 'suunniteltu'),
+      ],
+      [],
+    )
+    expect(view(r)).toEqual(['2027-03-14 08:00-17:00 f0 new', '2027-03-14 08:00-16:00 f1 superseded (ei)', '2027-03-20 08:00-16:00 f1 new'])
+  })
+  it('tallennettua toteutunutta ei korvata suunnitellulla; tallennettu suunniteltu korvataan', () => {
+    const r = planShiftImport(
+      [file('lista.pdf', '2027-03-08', '2027-03-28', [plan('2027-03-14', '08:00', '16:00'), plan('2027-03-20', '08:00', '16:00')], {}, 'suunniteltu')],
+      [
+        { id: 'x', date: '2027-03-14', start: '08:00', end: '17:00' },
+        { id: 'y', date: '2027-03-20', start: '09:00', end: '16:00', scheduled: true },
+      ],
+    )
+    expect(view(r)).toEqual(['2027-03-14 08:00-16:00 f0 superseded (ei)', '2027-03-20 08:00-16:00 f0 overlap'])
+  })
+  it('toteutunut samoilla ajoilla korvaa tallennetun suunnitellun', () => {
+    const r = planShiftImport([file('tehty.pdf', '2027-03-16', '2027-03-31', [s('2027-03-20', '08:00', '16:00')])], [
+      { id: 'y', date: '2027-03-20', start: '08:00', end: '16:00', scheduled: true },
+    ])
+    expect(view(r)).toEqual(['2027-03-20 08:00-16:00 f0 overlap'])
+    expect(r[0].conflicts.map((c) => c.id)).toEqual(['y'])
   })
 })
 

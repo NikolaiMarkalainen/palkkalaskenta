@@ -10,6 +10,8 @@ export interface ExistingShift {
   date: string
   start: string
   end: string
+  /** Tallennettu suunniteltujen työvuorojen tulosteesta (ei vielä toteutunut) */
+  scheduled?: boolean
 }
 
 export type RowStatus = 'new' | 'same' | 'overlap' | 'superseded'
@@ -68,10 +70,15 @@ const sameTimes = (a: { date: string; start: string; end: string }, b: { date: s
  * - Jos tulosteet ovat päällekkäin ja vuoro poikkeaa, uudempi jakso (myöhempi alku) voittaa;
  *   vanhemman tulosteen vuoro merkitään 'superseded'.
  * - Tallennettu vuoro samoilla ajoilla → 'same' (ei tuoda); päällekkäinen → 'overlap' (korvataan).
+ * - Toteutunut voittaa aina suunnitellun: Toteutuneet-tulosteet käsitellään ensin, eikä suunniteltu vuoro
+ *   korvaa tallennettua toteutunutta (merkitään 'superseded').
  */
 export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]): PlannedRow[] {
   // Uusin jakso ensin, jotta se voittaa päällekkäisyyksissä
-  const order = files.map((_, i) => i).sort((a, b) => files[b].parsed.period.start.localeCompare(files[a].parsed.period.start) || b - a)
+  const planned = (i: number) => (files[i].parsed.kind === 'suunniteltu' ? 1 : 0)
+  const order = files
+    .map((_, i) => i)
+    .sort((a, b) => planned(a) - planned(b) || files[b].parsed.period.start.localeCompare(files[a].parsed.period.start) || b - a)
   const kept: PlannedRow[] = []
   const superseded: PlannedRow[] = []
 
@@ -85,7 +92,12 @@ export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]):
         continue
       }
       const conflicts = existing.filter((e) => overlaps(interval(e), iv))
-      const same = conflicts.some((e) => sameTimes(e, s))
+      if (planned(fi) && conflicts.some((e) => !e.scheduled && !sameTimes(e, s))) {
+        superseded.push({ ...s, file: fi, status: 'superseded', conflicts: [], include: false })
+        continue
+      }
+      // Tallennettu suunniteltu samoilla ajoilla korvataan toteutuneella (merkintä "suunniteltu" poistuu)
+      const same = conflicts.some((e) => sameTimes(e, s) && !(e.scheduled && !planned(fi)))
       const status: RowStatus = same ? 'same' : conflicts.length ? 'overlap' : 'new'
       kept.push({ ...s, file: fi, status, conflicts: same ? [] : conflicts, include: status !== 'same' })
     }

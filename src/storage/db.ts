@@ -19,6 +19,8 @@ export interface StoredShift extends ShiftExtras {
   code?: string
   /** Poissaolo, esim. "S" = sairaus (ei vuorolisiä, lasketaan työaikaan) */
   absence?: string
+  /** Tuotu "Suunnitellut työvuorot" -tulosteesta: työvuorolistan vuoro, korvautuu toteutuneella */
+  scheduled?: boolean
   /** Mistä vuoro tuli: käsin syötetty vai tuotu tulosteesta */
   source?: 'manual' | 'velho'
   createdAt: string

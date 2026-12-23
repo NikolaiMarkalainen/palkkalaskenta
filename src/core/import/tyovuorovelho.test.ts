@@ -43,6 +43,32 @@ describe('TyövuoroVelho-tuonti', () => {
   })
 })
 
+describe('Suunnitellut työvuorot -tuloste', () => {
+  // Keksitty työvuorolista: vain Suunnitellut-sarake, keskiyöllä pilkotut osat, summat Yhteensä-rivillä (h:mm)
+  const r = parseVelho(
+    page([
+      [830, [[30, 'Suunnitellut työvuorot: 1.2.2027 - 21.2.2027 (3/2027)']]],
+      [749, Object.entries(H).map(([s, x]) => [x, s] as [number, string])],
+      [720, [[30, 'ma 1.2.'], [91, '08:00-16:00*D1'], [263, '8:00']]],
+      [706, [[30, 'pe 5.2.'], [91, '18:00-24:00*N1'], [263, '6:00'], [336, '4:00'], [371, '2:00']]],
+      [692, [[30, 'la 6.2.'], [91, '00:00-02:00*N1'], [263, '2:00'], [371, '2:00'], [400, '2:00']]],
+      [678, [[30, 'vk 5'], [91, '16:00 (-24:00)'], [263, '16:00']]],
+      [600, [[30, 'Yhteensä'], [91, '16:00'], [263, '16:00'], [336, '4:00'], [371, '4:00'], [400, '2:00']]],
+      [586, [[30, 'Tavoite'], [91, '120:00 (-104:00)']]],
+    ]),
+  )
+  it('laji, jakso ja suunnitellut vuorot (keskiyö yhdistetty)', () => {
+    expect(r.kind).toBe('suunniteltu')
+    expect(r.period).toEqual({ start: '2027-02-01', end: '2027-02-21' })
+    expect(r.shifts).toEqual([
+      { date: '2027-02-01', start: '08:00', end: '16:00', code: 'D1', source: 'suunniteltu' },
+      { date: '2027-02-05', start: '18:00', end: '02:00', code: 'N1', source: 'suunniteltu' },
+    ])
+  })
+  it('summat Yhteensä-riviltä', () => expect(r.totals).toEqual({ total: 16, ilta: 4, yo: 4, la: 2 }))
+  it('toteutuneiden tuloste on laji toteutunut', () => expect(parseVelho(sample).kind).toBe('toteutunut'))
+})
+
 describe('erikoismerkinnät, ylityö- ja hälytyssarakkeet', () => {
   // Keksitty tuloste: @-lisätilaus, S-poissaolo, peruttu päivä, 50 %- ja Hälytys aika -sarakkeet (sivu 2)
   const p1 = page([

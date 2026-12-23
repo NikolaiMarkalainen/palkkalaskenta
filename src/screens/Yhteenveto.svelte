@@ -1,6 +1,7 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
+  import CalendarExport from '../components/CalendarExport.svelte'
   import { checkPay } from '../core/check'
   import { todayIso } from '../core/periods'
   import { upcomingPayDates } from '../core/schedule'
@@ -63,6 +64,10 @@
       <span><strong>Tilastot</strong><span class="subtle">Palkka maksuittain tai kuukausittain, ylityö, poikkeamat</span></span>
       <span aria-hidden="true">›</span>
     </button>
+  {/if}
+
+  {#if $allShifts?.length}
+    <CalendarExport shifts={$allShifts} />
   {/if}
 
   {#if latest?.r.comparison && cLatest}

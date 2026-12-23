@@ -147,8 +147,9 @@
     <input bind:this={importInput} type="file" accept="application/pdf,.pdf" multiple hidden onchange={pickImport} />
   </div>
   <p class="formats subtle">
-    <strong>Tuetut tiedostot:</strong> TyövuoroVelhon henkilökohtainen tuloste <em>Toteutuneet työvuorot</em> (PDF), yksi palkanmaksujakso
-    kerrallaan. Useita tulosteita voi tuoda kerralla. Muita vuorolistoja ei vielä tunnisteta: lisää vuorot silloin käsin.
+    <strong>Tuetut tiedostot:</strong> TyövuoroVelhon henkilökohtainen tuloste (PDF): <em>Toteutuneet työvuorot</em> (tehdyt, palkan peruste)
+    ja <em>Suunnitellut työvuorot</em> (työvuorolista, esim. tuleva 3 vk jakso). Toteutunut korvaa aina suunnitellun. Useita tulosteita voi
+    tuoda kerralla. Muita vuorolistoja ei vielä tunnisteta: lisää vuorot silloin käsin.
   </p>
 
   <div class="seg" role="tablist" aria-label="Näkymä">
@@ -198,6 +199,7 @@
                 <div class="what">
                   <HoursBar hours={s.hours} total={s.total} />
                   <span class="tags">
+                    {#if s.scheduled}<span class="tag plan" title="Työvuorolistalta (Suunnitellut työvuorot): korvautuu, kun tuot Toteutuneet työvuorot -tulosteen">Suunniteltu</span>{/if}
                     {#if s.absence}<span class="tag abs">{absenceLabel(s.absence)}</span>{/if}
                     {#if s.extension}<span class="tag ext" title="Työvuoron pidennys: ylimääräistä palkkaa (TES § 31)">Pidennys +{hm(s.extension)} h</span>{/if}
                     {#if s.hours.ilta}<span class="tag ilta">Ilta {hm(s.hours.ilta)}</span>{/if}
@@ -505,6 +507,7 @@
   .what { display: flex; flex-direction: column; gap: 6px; justify-content: center; }
   .tags { display: flex; flex-wrap: wrap; gap: 4px; }
   .tag { font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 6px; color: #fff; }
+  .tag.plan { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--ink-3); border-style: dashed; }
   .tag.ilta { background: var(--c-ilta); }
   .tag.yo { background: var(--c-yo); }
   .tag.la { background: var(--c-la); }

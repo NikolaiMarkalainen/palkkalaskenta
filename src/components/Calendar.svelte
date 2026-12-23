@@ -96,7 +96,7 @@
             {#if isAbsence(s)}
               <span class="chip abs" title="{absenceLabel(s.absence!)} {s.start}–{s.end}">{s.absence}</span>
             {:else}
-              <span class="chip {tone(s)}">{s.start}</span>
+              <span class={['chip', tone(s), { plan: s.scheduled }]} title={s.scheduled ? 'Suunniteltu (työvuorolista)' : undefined}>{s.start}</span>
             {/if}
           {/each}
           {#if listFor(d.date).length > 2}<span class="more">+{listFor(d.date).length - 2}</span>{/if}
@@ -159,6 +159,8 @@
   .chip.yo { background: var(--c-yo); }
   .chip.su { background: var(--c-su); }
   .chip.erla { background: var(--c-erla); }
+  /* Suunniteltu (ei vielä toteutunut): katkoviivareunus, haaleampi */
+  .chip.plan { opacity: 0.75; outline: 1.5px dashed var(--ink-2); outline-offset: -1.5px; }
   .chip.abs { background: var(--err-soft); color: var(--err); box-shadow: inset 0 0 0 1.5px var(--err); }
   .more { font-size: 0.62rem; text-align: center; color: var(--ink-3); }
   @media (min-width: 600px) {
