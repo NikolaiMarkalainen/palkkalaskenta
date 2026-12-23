@@ -4,6 +4,8 @@
   import Card from '../components/Card.svelte'
   import { checkPay } from '../core/check'
   import { issueSummary, statRows, totals, type StatRow } from '../core/stats'
+  import { baseHourly } from '../core/expected'
+  import { ktaByQuarter } from '../core/kta'
   import { hm, money, signed } from '../lib/format'
   import { go } from '../lib/router.svelte'
   import { app, ui } from '../lib/state.svelte'
@@ -28,6 +30,8 @@
   const rows = $derived(statRows(items, by))
   const sum = $derived(totals(rows))
   const issues = $derived(issueSummary(items))
+  const ktas = $derived(ktaByQuarter(parsedAll, app.profile.payRhythm, (d) => baseHourly(app.profile, d)))
+  const qName = (q: string) => `${['tammi–maalis', 'huhti–kesä', 'heinä–syys', 'loka–joulu'][Number(q.slice(-1)) - 1]}kuu ${q.slice(0, 4)}`
   // Kaaviot vanhimmasta uusimpaan
   const chrono = $derived([...rows].reverse())
 
@@ -70,7 +74,7 @@
     <div class="tiles">
       <Card><span class="subtle">Brutto</span><strong class="num big">{money(sum.gross)}</strong><span class="subtle">{sum.payDates.length} maksua</span></Card>
       <Card><span class="subtle">Netto</span><strong class="num big">{money(sum.net)}</strong><span class="subtle">pidätys {money(sum.withheld)}</span></Card>
-      <Card><span class="subtle">Tunnit</span><strong class="num big">{hm(sum.hours)} h</strong><span class="subtle">{sum.perHour ? `${money(sum.perHour)}/h brutto` : ''}</span></Card>
+      <Card><span class="subtle">Tunnit</span><strong class="num big">{hm(sum.hours)} h</strong><span class="subtle">{sum.perHour ? `brutto keskim. ${money(sum.perHour)}/h` : ''}</span></Card>
       <Card><span class="subtle">Ylityö</span><strong class="num big">{hm(sum.overtimeHours)} h</strong><span class="subtle">{money(sum.overtimePay)}</span></Card>
       <Card tone={sum.err ? 'err' : undefined}>
         <span class="subtle">Poikkeamat</span>
@@ -161,6 +165,42 @@
       {#if by === 'maksu'}<p class="subtle tablenote">Napauta riviä nähdäksesi laskelman tarkistuksen. Ero = laskelma − odotettu.</p>{/if}
     </Card>
 
+    <h2 class="section-title">Keskituntiansio (KTA)</h2>
+    <Card>
+      <p class="small ktainfo">
+        TES § 34: KTA = vuosineljänneksen aikana työajalta maksettu palkka ilman ylityön korotusosia / työtunnit, vähintään taulukkopalkka.
+        Sitä käytetään seuraavalla neljänneksellä sairausajan, arkipyhävapaan, koulutusajan ja varallaolon palkkaan.
+        Brutto keskimäärin €/h ei ole KTA: siinä ovat mukana myös ylityökorotukset, sairausaika ja muut erät.
+      </p>
+      <ul class="kta">
+        {#each ktas as q (q.quarter)}
+          <li>
+            <div class="spread">
+              <strong>{qName(q.quarter)}</strong>
+              <strong class="num">{q.kta !== undefined ? money(q.kta) : '–'}</strong>
+            </div>
+            <span class="subtle">
+              {money(q.pay)} / {hm(q.hours)} h{#if q.rawWithExtras !== undefined && q.rawWithExtras !== q.raw} · hälytys ja pidennys mukana {money(q.rawWithExtras)}{/if}
+              {#if q.floor && (q.raw ?? 0) < q.floor} · alle taulukkopalkan → {money(q.floor)}{/if}
+            </span>
+            <span class="subtle">
+              Pois: ylityökorotukset {money(q.excluded.overtimeIncrements)} · sairausaika {money(q.excluded.sick)}
+            </span>
+            {#if !q.complete}
+              <span class="pill warn"><span aria-hidden="true">!</span> Kesken: puuttuu {q.missing.map(dmy).join(', ')}</span>
+            {/if}
+            <span class="subtle">
+              Käytetään {qName(q.appliesTo.quarter)}{#if q.slipKta.length} · laskelmilla {q.slipKta.map((k) => money(k)).join(', ')}{/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+      <p class="subtle small">
+        Tulkinta: neljännekseen lasketaan laskelmat, joiden maksupäivä on neljänneksellä; hälytysraha ja pidennyskorvaus eivät ole työtunneilta maksettua palkkaa.
+        Paikallisesti voidaan sopia myös kolmen kuukauden jaksosta (§ 51).
+      </p>
+    </Card>
+
     <h2 class="section-title">Poikkeamat ja tarkistettavat</h2>
     {#if issues.length}
       <Card pad={false}>
@@ -223,5 +263,12 @@
   .what .subtle { font-size: 0.78rem; }
   .amt { font-weight: 600; }
   .small { font-size: 0.78rem; margin: 0; }
+  .ktainfo { margin-bottom: 10px; line-height: 1.45; }
+  .kta { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; }
+  .kta li { display: flex; flex-direction: column; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .kta li:first-child { padding-top: 0; }
+  .kta .subtle { font-size: 0.8rem; }
+  .kta .pill { align-self: flex-start; }
+  .spread { display: flex; justify-content: space-between; gap: 8px; }
   .link { border: 0; background: none; padding: 0; color: var(--brand-2); text-decoration: underline; font: inherit; cursor: pointer; }
 </style>

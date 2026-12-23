@@ -194,3 +194,6 @@ vuosivapaa (§ 19) ja osa-aikaisen arkipyhäkorvaus (§ 20).
   (sovellus: poissaolo ei ole työtä → vapaa; vuosiloma on TES:n mukaan vapaa viikonloppu); (3) työvuorolistaan pitkäksi
   suunniteltu viikonloppu ratkaisee, mutta sitä ei näe tulosteesta → käytetään neljän viikon jakson viimeistä viikonloppua.
   Laskenta alkaa ensimmäisestä tuodusta vapaasta viikonlopusta (aiempaa historiaa ei arvata).
+- KTA (§ 34): "vuosineljänneksen aikana maksettu" tulkitaan maksupäivän mukaan; uusi KTA käytössä seuraavan neljänneksen
+  ensimmäisestä maksusta (laskelmat: vaihtui 15.10.). Avoinna, kuuluvatko hälytysraha ja pidennyskorvaus (§ 31) KTA:han:
+  ne ovat palkkaa ilman työtunteja → sovellus jättää pois ja näyttää vaihtoehdon, Tarkistus hyväksyy kumman tahansa.
