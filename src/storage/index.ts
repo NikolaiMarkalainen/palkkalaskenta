@@ -418,6 +418,12 @@ export async function clearAll(): Promise<void> {
   await db.transaction('rw', [db.shifts, db.files, db.settings, db.payslips], async () => {
     await Promise.all([db.shifts.clear(), db.files.clear(), db.settings.clear(), db.payslips.clear()])
   })
+  // Laitekohtaiset valinnat (esim. kalenteritapahtuman nimi, voi sisältää nimen)
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('palkkatarkistin.')) localStorage.removeItem(k)
+  } catch {
+    /* ei localStoragea */
+  }
 }
 
 /** Poistaa kaikki vuorot ja vuorotulosteet. Laskelmat, muut tiedostot ja asetukset säilyvät. */

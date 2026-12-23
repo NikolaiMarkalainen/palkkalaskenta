@@ -438,6 +438,10 @@
         <button class="btn danger" onclick={doClearShifts}>Poista kaikki vuorot</button>
         <button class="btn danger" onclick={doClear}>Poista kaikki tiedot</button>
       </div>
+      <span class="subtle">
+        Yhteisellä tai vieraalla koneella: vie ensin varmuuskopio omaan talteen, poista sitten kaikki tiedot ja poista varmuuskopio
+        myös koneen Lataukset-kansiosta. Omalla laitteellasi tuot sen takaisin kohdasta Tuo varmuuskopio.
+      </span>
 
       {#if message}<p class="msg" role="status">{message}</p>{/if}
     </div>

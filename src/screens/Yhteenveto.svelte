@@ -190,7 +190,29 @@
     </Card>
   {/if}
 
-  <p class="privacy subtle">🔒 Kaikki tiedot tallentuvat vain tälle laitteelle. Mitään ei lähetetä palvelimelle.</p>
+  <section class="local" aria-label="Tietojen tallennus">
+    <p>
+      🔒 <strong>Tiedot tallentuvat vain tämän selaimen muistiin tällä laitteella.</strong> Mitään ei lähetetä palvelimelle,
+      eikä tiedot siirry automaattisesti toiselle laitteelle.
+    </p>
+    <details>
+      <summary>Yhteinen tai vieras kone, laitteen vaihto ja puhelin</summary>
+      <p><strong>Yhteinen tai vieras tietokone</strong> (esim. työpaikan tai kirjaston kone): kun lopetat,</p>
+      <ol>
+        <li>vie varmuuskopio (<a href="#/asetukset">Asetukset</a> → Vie varmuuskopio) ja siirrä tiedosto omalle laitteellesi tai muistitikulle,</li>
+        <li>poista tiedot (Asetukset → Poista kaikki tiedot),</li>
+        <li>poista varmuuskopio myös koneen Lataukset-kansiosta: se sisältää palkka- ja vuorotietosi.</li>
+      </ol>
+      <p>Omalla laitteellasi: Asetukset → <strong>Tuo varmuuskopio</strong>, niin jatkat siitä, mihin jäit. Samalla tavalla tiedot siirtyvät koneelta puhelimeen tai uudelle laitteelle.</p>
+      <p>Yksityinen selausikkuna (incognito) poistaa kaikki tiedot, kun ikkuna suljetaan: vie varmuuskopio ennen sulkemista.</p>
+      <p>
+        <strong>Puhelimessa</strong> tiedot ovat selaimen tai Koti-valikkoon asennetun sovelluksen muistissa. Selaimen tietojen
+        tyhjentäminen tai sovelluksen poistaminen poistaa ne. iPhonessa Koti-valikkoon lisätyllä sovelluksella on omat tietonsa
+        erillään Safarista, ja Safari voi poistaa sivuston tiedot, jos sivua ei käytetä noin viikkoon: asenna sovellus Koti-valikkoon ja
+        ota välillä varmuuskopio. Puhelimessa varmuuskopio tallentuu Lataukset- tai Tiedostot-kansioon.
+      </p>
+    </details>
+  </section>
 </div>
 
 <style>
@@ -235,7 +257,12 @@
   }
   .list button > div { display: flex; flex-direction: column; gap: 2px; }
   .list .right { align-items: flex-end; }
-  .privacy { text-align: center; padding: 8px 12px; }
+  .local { padding: 12px 16px; border-radius: var(--radius); border: 1px solid var(--line); font-size: 0.85rem; line-height: 1.5; color: var(--ink-2); }
+  .local p { margin: 0; }
+  .local details { margin-top: 8px; }
+  .local summary { cursor: pointer; font-weight: 650; color: var(--ink); }
+  .local details p, .local ol { margin: 6px 0 0; }
+  .local ol { padding-left: 1.3em; }
   .about { padding: 12px 16px; border-radius: var(--radius); background: var(--brand-soft); border: 1px solid var(--line); font-size: 0.88rem; line-height: 1.5; }
   .about p { margin: 0; }
   .about p + p { margin-top: 6px; font-size: 0.82rem; }
