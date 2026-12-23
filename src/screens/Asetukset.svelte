@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setTheme, theme } from '../lib/theme.svelte'
   import { untrack } from 'svelte'
   import Card from '../components/Card.svelte'
   import { levelPay, TRAINING_BONUS_EUR_H } from '../core/rates'
@@ -9,6 +10,7 @@
   import {
     clearAll,
     clearShifts,
+    rereadShiftFiles,
     countsQuery,
     payslipsQuery,
     downloadBlob,
@@ -90,6 +92,27 @@
     refreshStatus()
   }
 
+  let exemptDate = $state('')
+  let rereading = $state(false)
+  async function doReread() {
+    rereading = true
+    message = ''
+    try {
+      const r = await rereadShiftFiles()
+      const parts = [`Luettu ${r.files} vuorotulostetta`]
+      if (r.added) parts.push(`lisätty ${r.added} vuoroa`)
+      if (r.replaced) parts.push(`korvattu ${r.replaced}`)
+      if (r.updated) parts.push(`päivitetty ${r.updated}`)
+      if (r.duplicates) parts.push(`poistettu ${r.duplicates} kaksoiskappaletta`)
+      if (r.failed) parts.push(`${r.failed} tiedostoa ei voitu lukea`)
+      message = parts.join(', ') + (r.added || r.replaced || r.updated ? '.' : '. Vuorot olivat jo ajan tasalla.')
+    } catch (e) {
+      message = e instanceof Error ? e.message : 'Uudelleenluku epäonnistui.'
+    }
+    rereading = false
+    refreshStatus()
+  }
+
   async function doClearShifts() {
     if (!confirm('Poistetaanko kaikki vuorot ja tuodut vuorotulosteet tältä laitteelta? Laskelmat ja asetukset säilyvät. Tätä ei voi perua.')) return
     const r = await clearShifts()
@@ -109,6 +132,19 @@
 </script>
 
 <div class="stack">
+  <h2 class="section-title">Ulkoasu</h2>
+  <Card>
+    <div class="field">
+      <span>Teema</span>
+      <div class="seg">
+        <label class={{ on: theme.pref === 'light' }}><input type="radio" name="theme" checked={theme.pref === 'light'} onchange={() => setTheme('light')} />Vaalea</label>
+        <label class={{ on: theme.pref === 'dark' }}><input type="radio" name="theme" checked={theme.pref === 'dark'} onchange={() => setTheme('dark')} />Tumma</label>
+        <label class={{ on: theme.pref === 'auto' }}><input type="radio" name="theme" checked={theme.pref === 'auto'} onchange={() => setTheme('auto')} />Laitteen mukaan</label>
+      </div>
+      <span class="subtle">Valinta tallentuu tälle laitteelle.</span>
+    </div>
+  </Card>
+
   <h2 class="section-title">Palkkaperusteet</h2>
   <Card>
     <div class="form">
@@ -155,6 +191,40 @@
         <input type="number" inputmode="decimal" step="0.01" min="0" placeholder="luetaan laskelmalta" bind:value={p.kta} />
         <span class="subtle">TES § 34: sairausaika, arkipyhät ja koulutus maksetaan KTA:lla. Sovellus käyttää ensisijaisesti uusimman laskelman KTA:ta.</span>
       </label>
+
+      <label class="field">
+        <span>Työsuhde alkanut</span>
+        <input type="date" bind:value={p.employmentStart} />
+        <span class="subtle">Alle 2 vuoden työsuhteessa sairauden ensimmäinen päivä on palkaton karenssipäivä (TES § 41).</span>
+      </label>
+
+      <label class="toggle">
+        <input type="checkbox" checked={p.karenssi !== false} onchange={(e) => (p.karenssi = e.currentTarget.checked ? undefined : false)} />
+        <span>
+          <strong>Karenssipäivä sairauden alussa</strong>
+          <span class="subtle">
+            TES § 41: ei palkkaa sairauden ensimmäiseltä päivältä (alle 2 v työsuhde). Laki (TSL 2:11) ei tunne karenssia:
+            sen mukaan sairastumispäivä on palkallinen. Poista valinta, jos teillä on paikallisesti sovittu toisin.
+          </span>
+        </span>
+      </label>
+
+      {#if p.karenssi !== false}
+        <div class="field">
+          <span>Karenssipoikkeukset</span>
+          <span class="subtle">Sairaudet, joiden ensimmäinen päivä maksetaan silti: työtapaturma tai Kelan sairauspäiväraha jo alkanut (TES § 41). Anna sairauden ensimmäinen päivä.</span>
+          {#each p.karenssiExempt ?? [] as d, i (d)}
+            <div class="exempt">
+              <span class="num">{d.split('-').reverse().map(Number).join('.')}</span>
+              <button class="btn remove" onclick={() => p.karenssiExempt?.splice(i, 1)}>Poista</button>
+            </div>
+          {/each}
+          <div class="exempt">
+            <input type="date" bind:value={exemptDate} />
+            <button class="btn" disabled={!exemptDate} onclick={() => { p.karenssiExempt = [...new Set([...(p.karenssiExempt ?? []), exemptDate])].sort(); exemptDate = '' }}>Lisää poikkeus</button>
+          </div>
+        </div>
+      {/if}
 
       <label class="toggle">
         <input type="checkbox" bind:checked={p.trainingBonus} />
@@ -330,6 +400,8 @@
         <button class="btn" onclick={() => importInput.click()}>Tuo varmuuskopio</button>
         <input bind:this={importInput} type="file" accept="application/json,.json" hidden onchange={doImport} />
       </div>
+      <button class="btn" onclick={doReread} disabled={rereading}>{rereading ? 'Luetaan…' : 'Lue vuorotulosteet uudelleen'}</button>
+      <span class="subtle">Lukee tallennetut vuorotulosteet uudelleen ja lisää tai korjaa vuorot, jos sovelluksen lukija on parantunut. Käsin muokatut vuorot samoille ajoille korvataan tulosteen mukaisiksi.</span>
       <div class="two">
         <button class="btn danger" onclick={doClearShifts}>Poista kaikki vuorot</button>
         <button class="btn danger" onclick={doClear}>Poista kaikki tiedot</button>
@@ -380,6 +452,8 @@
     background: var(--surface);
   }
   select:disabled { opacity: 0.55; }
+  .exempt { display: flex; gap: 8px; align-items: center; }
+  .exempt input { flex: 1; }
   .toggle { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; cursor: pointer; }
   .toggle input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--brand); }
   .toggle > span { display: flex; flex-direction: column; }

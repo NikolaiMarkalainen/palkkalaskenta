@@ -9,10 +9,14 @@
 //  - "00:00-00:00*TH" = nollan mittainen merkintä (ei työvuoro, esim. peruttu päivä)
 //  - "@16:00-24:00*LISÄ": @ = käsin muutettu/lisätty merkintä (esim. lisätilaus)
 //  - "04:55-14:30S*2KPA": kirjain ajan perässä = poissaolo (S = sairaus; ei vuorolisiä, lasketaan työaikaan)
+//  - "@08:15-16:15K": koodi (*...) voi puuttua; K = koulutus (§ 48: aikapalkka, ei vuorolisiä)
 //  - VAIN Toteutuneet-sarake on maksun peruste: suunniteltu vuoro ilman toteutunutta ei ole tehty työtä
 //    (tulevat päivät on esitäytetty Toteutuneet-sarakkeeseen)
 //  - sarake "50%": jaksoylityö (3 vk > 120 h), merkitty jakson viimeisen viikon riville "vk NN"
 //  - sarake "Hälytys aika": hälytystyön korvaustunnit päivälle
+//  - sarake "TP ylitys": työvuoron pidennyksen ylimääräiset palkkatunnit päivälle (§ 31)
+//  - "Palkkalajitapahtumat": esim. "Iltatyölisä, ylityö 50% (vartiointi) 3:20 (21.10.2026 2:15, 28.10.2026 1:05)"
+//    = ylityötunneille osuvan ilta-/yölisän 50 %:n korotus päivittäin
 //  - rivi "Maksuun": tuntisummat desimaaleina, joihin tuontia verrataan
 
 import type { HourCategory } from '../../lib/types'
@@ -35,6 +39,8 @@ export interface ImportedShift {
   absence?: string
   /** Merkintä alkoi @-merkillä (käsin muutettu / lisätilaus) */
   marked?: boolean
+  /** Suunniteltu vuoro, joka on ajallisesti päällekkäin toteutuneen kanssa (pidennyksen tunnistamiseen, § 31) */
+  planned?: { start: string; end: string; date: string }
 }
 
 export interface DatedHours {
@@ -56,11 +62,43 @@ export interface VelhoImport {
   overtime: DatedHours[]
   /** "Hälytys aika" -sarake päivittäin */
   callIn: DatedHours[]
+  /** "TP ylitys" -sarake päivittäin: työvuoron pidennyksen palkkatunnit (§ 31) */
+  extension: DatedHours[]
+  /** Palkkalajitapahtumista: ylityötunneille osuva ilta-/yölisä päivittäin (korotus %) */
+  overtimeSupplements: OvertimeSupplement[]
   /** Maksuun-rivin ylityö- ja hälytystunnit */
   overtimeTotal?: number
   callInTotal?: number
   /** "Palkkalajitapahtumat"-tekstit (esim. ilta-/yölisä ylityöltä) */
   events: string[]
+}
+
+export interface OvertimeSupplement {
+  date: string
+  kind: 'ilta' | 'yo'
+  /** Korotusprosentti, esim. 50 */
+  pct: number
+  hours: number
+}
+
+/** "Iltatyölisä, ylityö 50% (vartiointi) 3:20 (21.10.2026 2:15, 28.10.2026 1:05)" → päiväkohtaiset rivit */
+export function parseOvertimeSupplements(events: string[]): OvertimeSupplement[] {
+  const text = events.join(' ')
+  const out: OvertimeSupplement[] = []
+  const re = /(Iltatyölisä|Yötyölisä),\s*ylityö\s*(\d+)\s*%\s*(?:\([^)]*\))?\s*\d{1,3}:\d{2}\s*\(([^)]*)\)/g
+  for (const m of text.matchAll(re)) {
+    for (const part of m[3].matchAll(/(\d{1,2})\.(\d{1,2})\.(\d{4})\s+(\d{1,3}):(\d{2})/g)) {
+      const hours = Number(part[4]) + Number(part[5]) / 60
+      if (!hours) continue
+      out.push({
+        date: `${part[3]}-${part[2].padStart(2, '0')}-${part[1].padStart(2, '0')}`,
+        kind: m[1] === 'Iltatyölisä' ? 'ilta' : 'yo',
+        pct: Number(m[2]),
+        hours,
+      })
+    }
+  }
+  return out
 }
 
 export class NotVelhoError extends Error {
@@ -71,7 +109,7 @@ export class NotVelhoError extends Error {
 
 const TITLE = /Toteutuneet työvuorot:\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/
 const DAY = /^(ma|ti|ke|to|pe|la|su)\s+(\d{1,2})\.(\d{1,2})\.$/
-const RANGE = /^(@)?(\d{2}):(\d{2})-(\d{2}):(\d{2})([A-ZÅÄÖ]*)\*(\S+)$/
+const RANGE = /^(@)?(\d{2}):(\d{2})-(\d{2}):(\d{2})([A-ZÅÄÖ]*)(?:\*(\S+))?$/
 const DURATION = /^(\d{1,3}):(\d{2})$/
 const duration = (s: string) => {
   const m = s.trim().match(DURATION)
@@ -137,6 +175,7 @@ export function parseVelho(items: TextItem[]): VelhoImport {
   const totals: VelhoImport['totals'] = {}
   const overtime: DatedHours[] = []
   const callIn: DatedHours[] = []
+  const extension: DatedHours[] = []
   const events: string[] = []
   let overtimeTotal: number | undefined
   let callInTotal: number | undefined
@@ -201,6 +240,7 @@ export function parseVelho(items: TextItem[]): VelhoImport {
         if (!h || !v) continue
         if (h.str === '50%') overtime.push({ date: rowDate, hours: v })
         else if (h.str === 'Hälytys aika' && day) callIn.push({ date: rowDate, hours: v })
+        else if (h.str === 'TP ylitys' && day) extension.push({ date: rowDate, hours: v })
       }
     }
 
@@ -217,7 +257,7 @@ export function parseVelho(items: TextItem[]): VelhoImport {
         if (col === 'toteutunut') skipped.push({ date: currentDate, text: it.str.trim() })
         continue
       }
-      segments.push({ date: currentDate, start, end, code: m[7], col, ...(m[6] ? { absence: m[6] } : {}), ...(m[1] ? { marked: true } : {}) })
+      segments.push({ date: currentDate, start, end, code: m[7] ?? '', col, ...(m[6] ? { absence: m[6] } : {}), ...(m[1] ? { marked: true } : {}) })
     }
   }
 
@@ -225,6 +265,32 @@ export function parseVelho(items: TextItem[]): VelhoImport {
   const chosen = segments.filter((s) => s.col === 'toteutunut').sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
 
   // Yhdistä keskiyön kohdalta pilkotut osat: "...-24:00" päivänä D + "00:00-..." päivänä D+1
+  const shifts = mergeMidnight(chosen)
+  const planned = mergeMidnight(segments.filter((s) => s.col === 'suunniteltu').sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)))
+  // Suunniteltu vuoro, joka osuu toteutuneen kanssa päällekkäin (täsmälleen yksi): pidennyksen vertailukohta
+  for (const s of shifts) {
+    const [a, b] = span(s)
+    const over = planned.filter((p) => {
+      const [c, d] = span(p)
+      return a < d && c < b
+    })
+    if (over.length === 1) s.planned = { date: over[0].date, start: over[0].start, end: over[0].end }
+  }
+
+  const overtimeSupplements = parseOvertimeSupplements(events)
+  return { period, shifts, totals, skipped, overtime, callIn, extension, overtimeSupplements, overtimeTotal, callInTotal, events }
+}
+
+/** Vuoron alku ja loppu minuutteina (päivästä riippumaton vertailuasteikko) */
+function span(s: { date: string; start: string; end: string }): [number, number] {
+  const day = Date.UTC(Number(s.date.slice(0, 4)), Number(s.date.slice(5, 7)) - 1, Number(s.date.slice(8, 10))) / 60000
+  const a = day + Number(s.start.slice(0, 2)) * 60 + Number(s.start.slice(3, 5))
+  let b = day + Number(s.end.slice(0, 2)) * 60 + Number(s.end.slice(3, 5))
+  if (b <= a) b += 1440
+  return [a, b]
+}
+
+function mergeMidnight(chosen: { date: string; start: string; end: string; code: string; col: 'toteutunut' | 'suunniteltu'; absence?: string; marked?: boolean }[]): ImportedShift[] {
   const shifts: ImportedShift[] = []
   for (const s of chosen) {
     const prev = shifts.at(-1)
@@ -239,6 +305,5 @@ export function parseVelho(items: TextItem[]): VelhoImport {
     })
   }
   for (const s of shifts) if (s.end === '24:00') s.end = '00:00'
-
-  return { period, shifts, totals, skipped, overtime, callIn, overtimeTotal, callInTotal, events }
+  return shifts
 }

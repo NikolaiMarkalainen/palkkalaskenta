@@ -3,6 +3,7 @@
 
 import { shiftMinutes, splitShift } from '../shiftHours'
 import type { ImportedShift, TotalKey, VelhoImport } from './tyovuorovelho'
+import type { ShiftExtras } from '../../lib/types'
 
 export interface ExistingShift {
   id: string
@@ -13,18 +14,29 @@ export interface ExistingShift {
 
 export type RowStatus = 'new' | 'same' | 'overlap' | 'superseded'
 
-/** Hälytystunnit liitetään saman päivän (ensimmäiseen) vuoroon; ilman vuoroa ne jäävät pois */
-export function withCallIns(parsed: VelhoImport): (ImportedShift & { callIn?: number })[] {
-  const shifts: (ImportedShift & { callIn?: number })[] = parsed.shifts.map((s) => ({ ...s }))
+/**
+ * Päiväkohtaiset lisätiedot liitetään saman päivän (ensimmäiseen) vuoroon, muuten edellisenä päivänä
+ * alkaneeseen (keskiyön yli jatkuvaan) vuoroon: hälytystunnit, pidennys (TP ylitys) ja ylityön ilta-/yölisät.
+ */
+export function withCallIns(parsed: VelhoImport): (ImportedShift & ShiftExtras)[] {
+  const shifts: (ImportedShift & ShiftExtras)[] = parsed.shifts.map((s) => ({ ...s }))
+  const target = (date: string) => shifts.find((s) => s.date === date) ?? shifts.findLast((s) => s.date < date && interval(s)[1] > interval({ date, start: '00:00', end: '00:00' })[0])
   for (const c of parsed.callIn) {
-    const target = shifts.find((s) => s.date === c.date)
-    if (target) target.callIn = (target.callIn ?? 0) + c.hours
+    const t = shifts.find((s) => s.date === c.date)
+    if (t) t.callIn = (t.callIn ?? 0) + c.hours
+  }
+  for (const e of parsed.extension ?? []) {
+    const t = target(e.date)
+    if (t) t.extension = (t.extension ?? 0) + e.hours
+  }
+  for (const o of parsed.overtimeSupplements ?? []) {
+    const t = target(o.date)
+    if (t) t.otSupplements = [...(t.otSupplements ?? []), { kind: o.kind, pct: o.pct, hours: o.hours }]
   }
   return shifts
 }
 
-export interface PlannedRow extends ImportedShift {
-  callIn?: number
+export interface PlannedRow extends ImportedShift, ShiftExtras {
   /** Tiedoston indeksi syötteessä */
   file: number
   status: RowStatus
@@ -79,6 +91,11 @@ export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]):
     }
   }
   return [...kept, ...superseded].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start) || a.file - b.file)
+}
+
+/** Tulosteen sisällön tunniste: sama jakso, samat vuorot ja summat = sama tuloste (PDF:n tavut voivat erota) */
+export function printoutKey(p: VelhoImport): string {
+  return JSON.stringify([p.period.start, p.period.end, p.shifts.map((s) => [s.date, s.start, s.end, s.code, s.absence ?? '']), p.totals])
 }
 
 export interface TotalCheck {

@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { absenceLabel } from '../lib/absence'
   import { periodOf } from '../core/periods'
   import { pdfTextItems } from '../core/import/pdfText'
-  import { planShiftImport, verifyTotals, type ParsedFile, type PlannedRow, type RowStatus, type TotalCheck } from '../core/import/batch'
+  import { planShiftImport, printoutKey, verifyTotals, type ParsedFile, type PlannedRow, type RowStatus, type TotalCheck } from '../core/import/batch'
   import { parseVelho, type TotalKey } from '../core/import/tyovuorovelho'
   import { date, day, hm } from '../lib/format'
   import { app } from '../lib/state.svelte'
@@ -71,9 +72,9 @@
     saving = true
     try {
       await importShifts({
-        add: chosen.map(({ date, start, end, code, absence, callIn }) => ({ date, start, end, code, absence, callIn })),
+        add: chosen.map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned }) => ({ date, start, end, code, absence, callIn, extension, otSupplements, planned })),
         remove: [...new Set(chosen.flatMap((r) => r.conflicts.map((c) => c.id)))],
-        files: loaded.map((f) => ({ file: f.file, periodId: periodOf(f.parsed.period.start, app.profile.payRhythm).id })),
+        files: loaded.map((f) => ({ file: f.file, periodId: periodOf(f.parsed.period.start, app.profile.payRhythm).id, contentKey: printoutKey(f.parsed) })),
       })
       requestPersistence()
       ondone(chosen[0]?.date ?? loaded[0].parsed.shifts[0]?.date)
@@ -139,7 +140,7 @@
                   <strong>{day(r.date)}</strong>
                   <span class="num">{r.start}–{r.end}</span>
                 </span>
-                <span class="code subtle">{r.code}{#if r.absence === 'S'} · sairaus{:else if r.absence} · {r.absence}{/if}{#if r.callIn} · hälytys {hm(r.callIn)} h{/if}</span>
+                <span class="code subtle">{r.code}{#if r.absence} · {absenceLabel(r.absence).toLowerCase()}{/if}{#if r.callIn} · hälytys {hm(r.callIn)} h{/if}</span>
                 <span class="st">{statusText[r.status]}</span>
               </label>
               {#if r.status === 'overlap'}

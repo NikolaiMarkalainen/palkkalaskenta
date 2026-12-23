@@ -76,6 +76,18 @@ export type Level = 'I' | 'II' | 'III' | 'IIIA' | 'IV' | 'IVA' | 'V'
 export type Step = 'perus' | '2v' | '7v'
 
 /** Käyttäjän oma toistuva palkkaerä (esim. vaatehuoltokorvaus, kiinteä lisä) */
+/** Vuorotulosteelta vuoroon liitetyt palkkatiedot */
+export interface ShiftExtras {
+  /** Hälytystyön korvaustunnit (§ 31) */
+  callIn?: number
+  /** Työvuoron pidennyksen ylimääräiset palkkatunnit ("TP ylitys", § 31) */
+  extension?: number
+  /** Ylityötunneille osuva ilta-/yölisä ja sen korotus (Palkkalajitapahtumat) */
+  otSupplements?: { kind: 'ilta' | 'yo'; pct: number; hours: number }[]
+  /** Suunniteltu vuoro (tulosteen Suunnitellut-sarake), johon toteutunutta verrataan pidennyksessä (§ 31) */
+  planned?: { date: string; start: string; end: string }
+}
+
 export interface TaxCard {
   /** Voimassa alkaen (muutosverokortti: tulorajaan lasketaan tästä päivästä maksettu tulo) */
   validFrom: string
@@ -110,6 +122,12 @@ export interface Profile {
   step: Step
   personalPart: number
   trainingBonus: boolean
+  /** Työsuhteen alkupäivä: alle 2 vuoden työsuhteessa sairauden ensimmäinen päivä on karenssipäivä (§ 41) */
+  employmentStart?: string
+  /** false = karenssipäivää ei sovelleta lainkaan (esim. paikallinen sopimus). Oletus: TES § 41 */
+  karenssi?: boolean
+  /** Sairauksien alkupäivät, joilta karenssia ei lasketa (työtapaturma, Kelan päiväraha alkanut tms.) */
+  karenssiExempt?: string[]
   payRhythm: '2xkk' | '1xkk'
   periodAnchor: string
   /** Omat lisäerät */

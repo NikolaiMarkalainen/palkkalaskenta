@@ -5,12 +5,13 @@
   import PayslipPicker, { type PickerItem } from '../components/PayslipPicker.svelte'
   import StatusBadge from '../components/StatusBadge.svelte'
   import { checkPay } from '../core/check'
-  import type { CheckGroup } from '../core/compare'
+  import { addDays } from '../core/expected'
+  import type { Check, CheckGroup } from '../core/compare'
   import { periodOf, todayIso } from '../core/periods'
   import { date, hm, money, signed } from '../lib/format'
   import { go } from '../lib/router.svelte'
   import { app, ui } from '../lib/state.svelte'
-  import { payslipsQuery, shiftsBetween } from '../storage'
+  import { payslipsQuery, saveProfile, shiftsBetween } from '../storage'
 
   const slips = payslipsQuery()
   const slip = $derived($slips?.find((s) => s.id === ui.payslipId) ?? $slips?.[0])
@@ -19,7 +20,8 @@
 
   // Vuorot koko tarvittavalta ajalta (lisät + ylityöviikot/-jaksot)
   const plan = $derived(checkPay(payDate, app.profile, []).schedule.needed)
-  const shiftsQ = $derived(shiftsBetween(plan.start, plan.end))
+  // Päivä ennen: edellisenä päivänä alkaneen vuoron keskiyön jälkeinen osa kuuluu jaksoon
+  const shiftsQ = $derived(shiftsBetween(addDays(plan.start, -1), plan.end))
   // KTA ennusteeseen: uusin laskelma, jolla KTA on
   const latestKta = $derived($slips?.find((s) => s.parsed.kta)?.parsed.kta)
   const result = $derived(checkPay(payDate, app.profile, $shiftsQ ?? [], slip?.parsed, latestKta))
@@ -36,8 +38,16 @@
     { id: 'laskenta', title: 'Laskelman laskutoimitukset' },
     { id: 'vahennykset', title: 'Vähennykset' },
   ]
-  const order = { err: 0, warn: 1, ok: 2 }
-  const inGroup = (g: CheckGroup) => (cmp?.checks ?? []).filter((c) => c.group === g).sort((a, b) => order[a.status] - order[b.status])
+  const groupTitle = (g: CheckGroup) => groups.find((x) => x.id === g)?.title ?? ''
+  const byGroup = (list: Check[]) => [...list].sort((a, b) => groups.findIndex((g) => g.id === a.group) - groups.findIndex((g) => g.id === b.group))
+  // Poikkeamat (punainen) ja tarkistettavat (keltainen) omina ryhminään ylimpänä; kunnossa olevat aiheittain
+  const errs = $derived(byGroup((cmp?.checks ?? []).filter((c) => !c.info && c.status === 'err')))
+  const warns = $derived(byGroup((cmp?.checks ?? []).filter((c) => !c.info && c.status === 'warn')))
+  const okIn = (g: CheckGroup) => (cmp?.checks ?? []).filter((c) => c.group === g && (c.info || c.status === 'ok'))
+
+  // Karenssipäivät (§ 41): poikkeuksen voi merkitä suoraan tästä
+  const karenssi = $derived(result.expected.karenssi ?? [])
+  const exempt = (d: string) => saveProfile({ ...$state.snapshot(app.profile), karenssiExempt: [...new Set([...(app.profile.karenssiExempt ?? []), d])].sort() })
 
   // Valitsimen tilat: kunkin laskelman vertailu kaikilla tallennetuilla vuoroilla
   const allShifts = shiftsBetween('0000-01-01', '9999-12-31')
@@ -55,6 +65,42 @@
   let open = $state<string | null>(null)
   const range = (r: { start: string; end: string }) => `${date(r.start)} – ${date(r.end)}`
 </script>
+
+{#snippet checkList(list: Check[], tagged: boolean)}
+  <Card pad={false}>
+    <ul class="checks">
+      {#each list as c (c.id)}
+        <li class={c.info ? 'info' : c.status}>
+          <button class="head" aria-expanded={open === c.id} onclick={() => (open = open === c.id ? null : c.id)}>
+            <span class="icon {c.info ? 'info' : c.status}" aria-hidden="true"></span>
+            <span class="label">
+              <strong>{c.label}</strong>{#if tagged}<span class="tag">{groupTitle(c.group)}</span>{/if}
+              <span class="subtle">{c.detail}{#if c.ref} · <span class="ref">{c.ref.startsWith('§') ? `TES ${c.ref}` : c.ref}</span>{/if}{#if c.info} · tieto{/if}</span>
+            </span>
+            <span class="amount num">
+              {#if c.status === 'ok' || c.diff === undefined}
+                {c.paid !== undefined ? money(c.paid) : ''}
+              {:else}
+                <span class={{ neg: c.diff < 0 }}>{signed(c.diff)}</span>
+              {/if}
+            </span>
+          </button>
+          {#if open === c.id}
+            <div class="body">
+              {#if c.expected !== undefined || c.paid !== undefined}
+                <div class="vs">
+                  {#if c.expected !== undefined}<span>Odotettu <strong class="num">{money(c.expected)}</strong></span>{/if}
+                  {#if c.paid !== undefined}<span>Laskelmalla <strong class="num">{money(c.paid)}</strong></span>{/if}
+                </div>
+              {/if}
+              <p>{c.explanation ?? 'Täsmää.'}</p>
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </Card>
+{/snippet}
 
 <div class="stack">
   {#if $slips?.length}
@@ -96,7 +142,45 @@
     </Card>
   {/if}
 
-  <Card><SourceFiles payslipFileId={slip?.fileId} range={sch.needed} rhythm={app.profile.payRhythm} /></Card>
+
+  {#if cmp}
+    {#if errs.length}
+      <h2 class="section-title err-title">Poikkeamat · {errs.length}</h2>
+      {@render checkList(errs, true)}
+    {/if}
+    {#if warns.length}
+      <h2 class="section-title warn-title">Tarkistettavaa · {warns.length}</h2>
+      {@render checkList(warns, true)}
+    {/if}
+  {/if}
+
+  {#if karenssi.length}
+    <Card tone="warn">
+      <h3>Karenssipäivä (TES § 41)</h3>
+      <p class="small">
+        Alle 2 vuoden työsuhteessa sairauden ensimmäinen päivä on palkaton. Laki (TSL 2:11) ei tunne karenssia, vaan se perustuu TES:iin.
+        Karenssia ei sovelleta, jos sairaus johtuu työtapaturmasta tai Kelan sairauspäiväraha on jo alkanut.
+      </p>
+      <ul class="karenssi">
+        {#each karenssi as k (k.date)}
+          <li>
+            <span><strong>{date(k.date)}</strong> · {hm(k.hours)} h palkatonta</span>
+            <button class="btn small-btn" onclick={() => exempt(k.date)}>Maksetaan silti</button>
+          </li>
+        {/each}
+      </ul>
+      <p class="small">Poikkeukset ja työsuhteen alkupäivä: Asetukset → Palkkaperusteet.</p>
+    </Card>
+  {/if}
+
+  {#if cmp}
+    {#each groups as g (g.id)}
+      {#if okIn(g.id).length}
+        <h2 class="section-title">{g.title} · kunnossa</h2>
+        {@render checkList(okIn(g.id), false)}
+      {/if}
+    {/each}
+  {/if}
 
   <Card><PayShifts schedule={sch} shifts={$shiftsQ ?? []} /></Card>
 
@@ -136,46 +220,8 @@
     {/if}
   </Card>
 
-  {#if cmp}
-    {#each groups as g (g.id)}
-      {#if inGroup(g.id).length}
-        <h2 class="section-title">{g.title}</h2>
-        <Card pad={false}>
-          <ul class="checks">
-            {#each inGroup(g.id) as c (c.id)}
-              <li class={c.info ? 'info' : c.status}>
-                <button class="head" aria-expanded={open === c.id} onclick={() => (open = open === c.id ? null : c.id)}>
-                  <span class="icon {c.info ? 'info' : c.status}" aria-hidden="true"></span>
-                  <span class="label">
-                    <strong>{c.label}</strong>
-                    <span class="subtle">{c.detail}{#if c.ref} · <span class="ref">{c.ref.startsWith('§') ? `TES ${c.ref}` : c.ref}</span>{/if}{#if c.info} · tieto{/if}</span>
-                  </span>
-                  <span class="amount num">
-                    {#if c.status === 'ok' || c.diff === undefined}
-                      {c.paid !== undefined ? money(c.paid) : ''}
-                    {:else}
-                      <span class={{ neg: c.diff < 0 }}>{signed(c.diff)}</span>
-                    {/if}
-                  </span>
-                </button>
-                {#if open === c.id}
-                  <div class="body">
-                    {#if c.expected !== undefined || c.paid !== undefined}
-                      <div class="vs">
-                        {#if c.expected !== undefined}<span>Odotettu <strong class="num">{money(c.expected)}</strong></span>{/if}
-                        {#if c.paid !== undefined}<span>Laskelmalla <strong class="num">{money(c.paid)}</strong></span>{/if}
-                      </div>
-                    {/if}
-                    <p>{c.explanation ?? 'Täsmää.'}</p>
-                  </div>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        </Card>
-      {/if}
-    {/each}
-  {/if}
+
+  <Card><SourceFiles payslipFileId={slip?.fileId} range={sch.needed} rhythm={app.profile.payRhythm} /></Card>
 
   <p class="subtle note">
     Tarkistus on laskennallinen apuväline, ei oikeudellinen neuvo. Epäselvissä tapauksissa ota yhteys luottamusmieheen.
@@ -228,4 +274,10 @@
   .body { padding: 0 16px 14px 48px; display: flex; flex-direction: column; gap: 8px; font-size: 0.92rem; }
   .vs { display: flex; gap: 16px; flex-wrap: wrap; color: var(--ink-2); }
   .note { text-align: center; padding: 4px 12px; }
+  .tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 99px; font-size: 0.72rem; font-weight: 600; background: var(--line); color: var(--ink-2); vertical-align: 1px; }
+  .err-title { color: var(--err); }
+  .warn-title { color: var(--warn); }
+  .karenssi { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .karenssi li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .small-btn { padding: 6px 12px; font-size: 0.85rem; }
 </style>

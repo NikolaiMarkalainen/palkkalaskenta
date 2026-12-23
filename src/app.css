@@ -40,8 +40,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+/* Tumma teema: data-theme asetetaan valinnan (vaalea / tumma / laitteen mukaan) perusteella, ks. lib/theme.ts */
+:root[data-theme='dark'] {
+    color-scheme: dark;
     --paper: #12171d;
     --surface: #1b222b;
     --surface-2: #202833;
@@ -61,7 +62,6 @@
     --info: #8fb3e0;
     --info-soft: #22303f;
     --shadow: none;
-  }
 }
 
 * { box-sizing: border-box; }

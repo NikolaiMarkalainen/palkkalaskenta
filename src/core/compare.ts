@@ -59,6 +59,9 @@ export const KIND_FACTOR: Partial<Record<LineKind, number>> = {
   koulutus: 1,
   halytys: 1,
   sairaus: 1,
+  pidennys: 1,
+  ylityoIlta: 0.5,
+  ylityoYo: 0.5,
 }
 
 const KIND_LABEL: Partial<Record<LineKind, string>> = {
@@ -78,9 +81,12 @@ const KIND_LABEL: Partial<Record<LineKind, string>> = {
   koulutus: 'Koulutuslisä',
   halytys: 'Hälytysraha',
   sairaus: 'Sairausajan palkka',
+  pidennys: 'Työvuoron pidennys',
+  ylityoIlta: 'Iltatyölisä, ylityö',
+  ylityoYo: 'Yötyölisä, ylityö',
 }
 
-const KIND_ORDER: LineKind[] = ['tuntipalkka', 'ylityoPerus', 'ylityo50', 'ylityo100', 'su', 'erla', 'ilta', 'yo', 'la', 'suIlta', 'suYo', 'erlaIlta', 'erlaYo', 'koulutus', 'halytys', 'sairaus']
+const KIND_ORDER: LineKind[] = ['tuntipalkka', 'ylityoPerus', 'ylityo50', 'ylityo100', 'su', 'erla', 'ilta', 'yo', 'la', 'suIlta', 'suYo', 'erlaIlta', 'erlaYo', 'koulutus', 'halytys', 'pidennys', 'ylityoIlta', 'ylityoYo', 'sairaus']
 
 const r2 = (v: number) => Math.round(v * 100) / 100
 const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.`
@@ -392,6 +398,26 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
       status: amount !== undefined && paidS10 >= amount - 0.1 ? 'ok' : 'warn',
       ref: '§ 10',
       explanation: `TES § 10: vuoro ei saa alkaa eikä päättyä klo 24–06. Jos niin tehdään, maksetaan korvaus kuten varallaolosta (½ KTA) lähimpään sallittuun aikaan, ellei paikallisesti ole sovittu toisin. Kerrat: ${list}.${amount !== undefined ? ` Mahdollinen korvaus ${eur(amount)}.` : ' Korvauksen määrä vaatii KTA:n (laskelmalla).'} Kysy luottamusmieheltä, onko paikallinen sopimus. Tätä ei lasketa erotukseen.`,
+    })
+  }
+
+  // § 31: pidennys suunniteltuun vuoroon verrattuna; tulosteen TP ylitys on maksun peruste
+  const ext = expected.extensions ?? []
+  const short = ext.filter((x) => x.due > x.recorded)
+  if (ext.length) {
+    const fmt = (x: (typeof ext)[number]) =>
+      `${dm(x.date)} suunniteltu ${x.planned.start}–${x.planned.end}, toteutunut ${x.start}–${x.end}: pidennys ${hm(x.minutes / 60)} h → ${x.due} h, tulosteella ${hm(x.recorded)} h`
+    const missing = short.reduce((a, x) => a + (x.due - x.recorded), 0)
+    checks.push({
+      id: 'saatava-pidennys',
+      group: 'saatavat',
+      label: 'Työvuoron pidennys',
+      detail: short.length ? `${short.length} vuoroa: mahdollisesti ${hm(missing)} h maksamatta` : `${ext.length} vuoroa tarkistettu`,
+      status: short.length ? 'warn' : 'ok',
+      ref: '§ 31',
+      explanation:
+        `TES § 31: kun vuoroa pidennetään vähintään 20 min, maksetaan ylimääräinen tunnin palkka; yli tunnin pidennyksestä kahden tunnin palkka. Alun ja lopun pidennykset lasketaan yhteen. ` +
+        `Vertailu tehdään tulosteen Suunnitellut-sarakkeeseen. Jos vuoro muutettiin jo ennen edellisen vuoron päättymistä, kyse on listamuutoksesta eikä pidennyksestä, joten tarkista ero. ${ext.map(fmt).join('; ')}. Tätä ei lasketa erotukseen.`,
     })
   }
 

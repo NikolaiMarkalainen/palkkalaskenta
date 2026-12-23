@@ -175,3 +175,15 @@ describe('kaikkien vuorojen poisto', () => {
     expect((await getProfile()).kta).toBe(20)
   })
 })
+
+describe('vuorotulosteen kaksoiskappaleet', () => {
+  it('sama sisältö eri nimellä ja eri tavuilla tallennetaan jaksoon kerran; toiseen jaksoon erikseen', async () => {
+    const f = (name: string, text: string) => new File([text], name, { type: 'application/pdf' })
+    await importShifts({ add: [], remove: [], files: [{ file: f('tuloste.pdf', '%PDF a'), periodId: '2027-03-a', contentKey: 'K1' }] })
+    await importShifts({ add: [], remove: [], files: [{ file: f('tuloste (1).pdf', '%PDF a, eri aikaleima'), periodId: '2027-03-a', contentKey: 'K1' }] })
+    await importShifts({ add: [], remove: [], files: [{ file: f('tuloste (2).pdf', '%PDF a'), periodId: '2027-03-a' }] }) // samat tavut, ei avainta
+    await importShifts({ add: [], remove: [], files: [{ file: f('muu.pdf', '%PDF a'), periodId: '2027-03-b', contentKey: 'K1' }] })
+    const files = (await db.files.toArray()).map((x) => [x.name, x.periodId, x.contentKey]).sort()
+    expect(files).toEqual([['muu.pdf', '2027-03-b', 'K1'], ['tuloste.pdf', '2027-03-a', 'K1']])
+  })
+})

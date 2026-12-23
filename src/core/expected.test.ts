@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Profile } from '../lib/types'
 import { profile } from './testProfile'
-import { addDays, baseHourly, expectedPay, extraApplies, mondayOf, periodOvertime, section10, weeklyOvertime, type ExpectedLine } from './expected'
+import { addDays, baseHourly, expectedPay, extensionChecks, extraApplies, hoursWithin, karenssiDays, mondayOf, periodOvertime, section10, weeklyOvertime, type ExpectedLine } from './expected'
 
 
 const MARCH_A = { start: '2027-03-01', end: '2027-03-15' }
@@ -127,7 +127,8 @@ describe('perustuntipalkka ja työaikalisät', () => {
   it('minuuttitarkkuus: 13:40 h', () => {
     const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '06:00', '19:40')], profile: profile() })
     expect(e.hours).toBeCloseTo(13.6667, 4)
-    expect(byKind(e.lines).tuntipalkka[3]).toBe(202.81)
+    // Laskelman tapaan vuoron tunnit pyöristetään kahteen desimaaliin: 13,67 h × 14,84 €
+    expect(byKind(e.lines).tuntipalkka[3]).toBe(202.86)
   })
 
   it('TES-taulukon ulkopuolinen päivä → virhe', () =>
@@ -264,13 +265,14 @@ describe('jaksoylityö 3 vk (§ 29), poissaolot, hälytys, lisätyö', () => {
   })
   it('sairaus: ei tuntipalkkaa eikä lisiä; KTA, mutta vähintään taulukkopalkka (§ 34)', () => {
     const s = [{ date: '2027-03-07', start: '14:00', end: '22:00', absence: 'S' }] // sunnuntai-ilta
-    const withKta = expectedPay({ period: MARCH_A, shifts: s, profile: profile(), kta: 17.65 })
+    const noK = profile({ karenssi: false })
+    const withKta = expectedPay({ period: MARCH_A, shifts: s, profile: noK, kta: 17.65 })
     expect(byKind(withKta.lines)).toEqual({ sairaus: [8, 17.65, 1, 141.2] })
     expect(withKta.absenceHours).toBe(8)
     expect(withKta.hours).toBe(0)
-    const lowKta = expectedPay({ period: MARCH_A, shifts: s, profile: profile(), kta: 12 })
+    const lowKta = expectedPay({ period: MARCH_A, shifts: s, profile: noK, kta: 12 })
     expect(byKind(lowKta.lines).sairaus[1]).toBe(14.84)
-    const noKta = expectedPay({ period: MARCH_A, shifts: s, profile: profile() })
+    const noKta = expectedPay({ period: MARCH_A, shifts: s, profile: noK })
     expect(noKta.lines[0].certainty).toBe('oletus')
     expect(section10([{ date: '2027-03-08', start: '04:00', end: '08:00' }]).length).toBe(1)
     expect(expectedPay({ period: MARCH_A, shifts: [{ date: '2027-03-08', start: '04:00', end: '08:00', absence: 'S' }], profile: profile() }).section10).toEqual([])
@@ -283,5 +285,55 @@ describe('jaksoylityö 3 vk (§ 29), poissaolot, hälytys, lisätyö', () => {
     const e = expectedPay({ period: MARCH_A, shifts: [sh('2027-03-02', '16:00', '00:20'), sh('2027-03-03', '16:00', '00:20'), sh('2027-03-04', '16:00', '00:20')], profile: profile() })
     expect(e.hours).toBe(25)
     expect(e.hoursRounded).toBe(24.99)
+  })
+})
+
+describe('karenssipäivä (§ 41) ja kalenteripäivät', () => {
+  // Sairaus alkaa illalla 2.3. ja jatkuu yli keskiyön 3.3.:lle; 5.3. ja 8.3. uudet sairaudet
+  const sick = [
+    { date: '2027-03-02', start: '16:00', end: '00:15', absence: 'S' },
+    { date: '2027-03-05', start: '08:00', end: '16:00', absence: 'S' },
+    { date: '2027-03-08', start: '08:00', end: '16:00', absence: 'S' },
+  ]
+  it('sairauden ensimmäinen kalenteripäivä on palkaton; keskiyön jälkeinen osa maksetaan', () => {
+    expect(karenssiDays(sick, {})).toEqual(['2027-03-02', '2027-03-05', '2027-03-08'])
+    const e = expectedPay({ period: MARCH_A, shifts: sick, profile: profile({ employmentStart: '2026-05-04' }), kta: 17.65 })
+    expect(e.karenssi).toEqual([{ date: '2027-03-02', hours: 8 }, { date: '2027-03-05', hours: 8 }, { date: '2027-03-08', hours: 8 }])
+    expect(byKind(e.lines).sairaus).toEqual([0.25, 17.65, 1, 4.41])
+  })
+  it('yli 2 vuoden työsuhde, poikkeus tai karenssi pois → maksetaan', () => {
+    expect(karenssiDays(sick, { employmentStart: '2025-01-01' })).toEqual([])
+    expect(karenssiDays(sick, { employmentStart: '2025-03-05' })).toEqual(['2027-03-02']) // 5.3.2027 työsuhde on kestänyt 2 v
+    expect(karenssiDays(sick, { karenssiExempt: ['2027-03-05'] })).toEqual(['2027-03-02', '2027-03-08'])
+    expect(karenssiDays(sick, { karenssi: false })).toEqual([])
+  })
+  it('jakson tunnit kalenteripäivittäin: su–ma yön yli -vuoron ma-osa kuuluu uuteen jaksoon', () => {
+    const shifts = [{ date: '2027-03-07', start: '16:00', end: '00:20' }]
+    expect(hoursWithin(shifts[0], '2027-03-08', '2027-03-28')).toBeCloseTo(1 / 3, 6)
+    const [a, b] = periodOvertime(shifts, [{ start: '2027-02-15', end: '2027-03-07' }, { start: '2027-03-08', end: '2027-03-28' }])
+    expect([a.hours, b.hours]).toEqual([8, 0.3333])
+  })
+  it('pidennys ja ylityön ilta-/yölisä tulosteelta', () => {
+    const e = expectedPay({
+      period: MARCH_A, profile: profile(),
+      shifts: [{ date: '2027-03-02', start: '14:00', end: '00:20', extension: 1, otSupplements: [{ kind: 'ilta', pct: 50, hours: 4 }, { kind: 'yo', pct: 50, hours: 2 + 1 / 3 }] }],
+    })
+    const k = byKind(e.lines)
+    expect(k.pidennys).toEqual([1, 14.84, 1, 14.84])
+    expect(k.ylityoIlta).toEqual([4, 1.14, 0.5, 2.28])
+    expect(k.ylityoYo).toEqual([2.33, 2.51, 0.5, 2.92])
+  })
+})
+
+describe('työvuoron pidennys (§ 31)', () => {
+  const sh = (start: string, end: string, pStart: string, pEnd: string, extension?: number) => ({ date: '2027-03-02', start, end, planned: { date: '2027-03-02', start: pStart, end: pEnd }, ...(extension ? { extension } : {}) })
+  it('≥ 20 min → 1 h, > 1 h → 2 h; alku ja loppu yhteen', () => {
+    expect(extensionChecks([sh('13:40', '22:00', '14:00', '22:00')]).map((x) => [x.minutes, x.due])).toEqual([[20, 1]])
+    expect(extensionChecks([sh('13:40', '22:45', '14:00', '22:00')]).map((x) => [x.minutes, x.due])).toEqual([[65, 2]])
+    expect(extensionChecks([sh('14:00', '22:15', '14:00', '22:00')])).toEqual([])
+  })
+  it('siirretty vuoro ei ole pidennys; tulosteen TP ylitys näkyy vertailussa', () => {
+    expect(extensionChecks([sh('08:00', '16:00', '04:55', '14:30')])).toEqual([])
+    expect(extensionChecks([sh('13:40', '00:20', '14:50', '00:15', 1)]).map((x) => [x.minutes, x.due, x.recorded])).toEqual([[75, 2, 1]])
   })
 })

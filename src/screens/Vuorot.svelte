@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { absenceLabel } from '../lib/absence'
   import Calendar from '../components/Calendar.svelte'
   import Card from '../components/Card.svelte'
   import HoursBar from '../components/HoursBar.svelte'
@@ -48,7 +49,7 @@
 
   // Työjakso (3 vk, § 29): valitun päivän jakso
   const wp = $derived(workPeriodOf(selectedDate, app.profile))
-  const wpQuery = $derived(shiftsBetween(wp.start, wp.end))
+  const wpQuery = $derived(shiftsBetween(shift(wp.start, -1), wp.end))
   const work = $derived(summarizeWorkPeriod(wp, $wpQuery ?? [], app.profile, today))
   const wpPct = $derived(Math.min(100, (work.hours / work.limit) * 100))
   const contractPct = $derived(work.contractHours !== undefined ? Math.min(100, (work.contractHours / work.limit) * 100) : undefined)
@@ -192,6 +193,8 @@
                 <div class="what">
                   <HoursBar hours={s.hours} total={s.total} />
                   <span class="tags">
+                    {#if s.absence}<span class="tag abs">{absenceLabel(s.absence)}</span>{/if}
+                    {#if s.extension}<span class="tag ext" title="Työvuoron pidennys: ylimääräistä palkkaa (TES § 31)">Pidennys +{hm(s.extension)} h</span>{/if}
                     {#if s.hours.ilta}<span class="tag ilta">Ilta {hm(s.hours.ilta)}</span>{/if}
                     {#if s.hours.yo}<span class="tag yo">Yö {hm(s.hours.yo)}</span>{/if}
                     {#if s.hours.la}<span class="tag la">La {hm(s.hours.la)}</span>{/if}
@@ -290,8 +293,9 @@
                   <div class="spread">
                     <span class="num">{hm(s.total)} h <span class="subtle">· yht. {hm(s.cumulative)} h</span></span>
                     <span class="tags">
-                      {#if s.shift.absence}<span class="tag abs">{s.shift.absence === 'S' ? 'Sairaus' : s.shift.absence}</span>{/if}
+                      {#if s.shift.absence}<span class="tag abs">{absenceLabel(s.shift.absence)}</span>{/if}
                       {#if s.shift.callIn}<span class="tag call">Hälytys {hm(s.shift.callIn)}</span>{/if}
+                      {#if s.shift.extension}<span class="tag ext" title="Työvuoron pidennys: ylimääräistä palkkaa (TES § 31)">Pidennys +{hm(s.shift.extension)} h</span>{/if}
                       {#if s.overLimit}<span class="tag over">Ylityö {hm(s.overLimit)}</span>{/if}
                     </span>
                   </div>
@@ -501,6 +505,7 @@
   .tag.erla { background: var(--c-erla); }
   .tag.abs { background: var(--ink-2); }
   .tag.call { background: var(--brand); }
+  .tag.ext { background: var(--ok); }
   .tag.over { background: var(--warn, #b45309); }
   .limit { font-size: 1rem; font-weight: 600; }
   .meter { position: relative; height: 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); margin-top: 8px; }

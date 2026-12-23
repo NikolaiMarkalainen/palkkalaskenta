@@ -2,10 +2,11 @@
 // Skeeman muutos: lisää uusi db.version(n) ja tarvittaessa .upgrade(): älä muuta vanhoja versioita.
 
 import { Dexie, type EntityTable } from 'dexie'
+import type { ShiftExtras } from '../lib/types'
 import type { ParsedPayslip } from '../core/import/payslip'
 import type { Profile } from '../lib/types'
 
-export interface StoredShift {
+export interface StoredShift extends ShiftExtras {
   id: string
   /** Vuoron alkupäivä YYYY-MM-DD */
   date: string
@@ -18,8 +19,6 @@ export interface StoredShift {
   code?: string
   /** Poissaolo, esim. "S" = sairaus (ei vuorolisiä, lasketaan työaikaan) */
   absence?: string
-  /** Hälytystyön korvaustunnit (§ 31) */
-  callIn?: number
   /** Mistä vuoro tuli: käsin syötetty vai tuotu tulosteesta */
   source?: 'manual' | 'velho'
   createdAt: string
@@ -38,6 +37,8 @@ export interface StoredFile {
   periodId?: string
   addedAt: string
   blob: Blob
+  /** Vuorotulosteen sisällön tunniste (jakso, vuorot, summat): sama tuloste eri tiedostona tunnistetaan */
+  contentKey?: string
 }
 
 export interface StoredPayslip {

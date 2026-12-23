@@ -48,9 +48,7 @@
     background: var(--brand);
     color: #fff;
   }
-  @media (prefers-color-scheme: dark) {
-    header { background: var(--surface); color: var(--ink); border-bottom: 1px solid var(--line); }
-  }
+  :global(:root[data-theme='dark']) header { background: var(--surface); color: var(--ink); border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: 0.01em; }
   .brand img { border-radius: 7px; }
   .tes { font-size: 0.75rem; opacity: 0.75; text-align: right; }

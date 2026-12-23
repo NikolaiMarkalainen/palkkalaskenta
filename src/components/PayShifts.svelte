@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { absenceLabel } from '../lib/absence'
   // Yhden maksun vuorot kalenterina ja listana: palkka-/lisäjakso korostettuna, ylityöjakson muut päivät himmeämpinä.
   // Viikkosarake näyttää viikon tunnit, jotta ylityön voi tarkistaa silmämääräisesti.
   import { dayInfo } from '../core/holidays'
@@ -117,8 +118,9 @@
               <span class="spread">
                 <span class="num">{hm(r.total)} h</span>
                 <span class="tags">
-                  {#if r.absence}<span class="tag abs">{r.absence === 'S' ? 'Sairaus' : r.absence}</span>{/if}
+                  {#if r.absence}<span class="tag abs">{absenceLabel(r.absence)}</span>{/if}
                   {#if r.callIn}<span class="tag call">Hälytys {hm(r.callIn)}</span>{/if}
+                  {#if r.extension}<span class="tag ext" title="Työvuoron pidennys: ylimääräistä palkkaa (TES § 31)">Pidennys +{hm(r.extension)} h</span>{/if}
                   {#if !r.absence && r.hours.ilta}<span class="tag ilta">Ilta {hm(r.hours.ilta)}</span>{/if}
                   {#if !r.absence && r.hours.yo}<span class="tag yo">Yö {hm(r.hours.yo)}</span>{/if}
                   {#if !r.absence && r.hours.la}<span class="tag la">La {hm(r.hours.la)}</span>{/if}
@@ -186,5 +188,6 @@
   .tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
   .tag { font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 6px; color: #fff; }
   .tag.call { background: var(--brand); color: var(--surface); }
+  .tag.ext { background: var(--ok); color: var(--surface); }
   .note { font-size: 0.78rem; }
 </style>

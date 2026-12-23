@@ -26,6 +26,9 @@ export type LineKind =
   | 'koulutus'
   | 'halytys'
   | 'sairaus'
+  | 'pidennys'
+  | 'ylityoIlta'
+  | 'ylityoYo'
   | 'ennakko'
   | 'tyel'
   | 'tvm'
@@ -95,6 +98,9 @@ export function classify(code: string, label: string): LineKind {
     [/ennakonpid/, 'ennakko'],
     [/työeläke|tyel/, 'tyel'],
     [/työttömyysvak|tvm/, 'tvm'],
+    [/iltatyölisä.*ylityö/, 'ylityoIlta'],
+    [/yötyölisä.*ylityö/, 'ylityoYo'],
+    [/pidennys/, 'pidennys'],
     [/ylityö.*perus/, 'ylityoPerus'],
     [/ylityö.*100/, 'ylityo100'],
     [/ylityö.*50/, 'ylityo50'],
@@ -116,6 +122,7 @@ export function classify(code: string, label: string): LineKind {
   for (const [re, kind] of rules) if (re.test(k)) return kind
   const byCode: Record<string, LineKind> = {
     '11005': 'tuntipalkka', '20000': 'ylityoPerus', '20050': 'ylityo50', '20114': 'su',
+    '20307': 'pidennys', '30111': 'ylityoIlta', '30112': 'ylityoYo',
     '30001': 'ilta', '30002': 'yo', '30005': 'suIlta', '30006': 'suYo', '30060': 'la',
     '90000': 'ennakko', '90100': 'tyel', '90200': 'tvm',
   }
@@ -159,7 +166,7 @@ function below(all: TextItem[][], label: string, maxRows = 3): string[] {
 }
 
 /** Kasvata, kun jäsennys oppii uusia tietoja: tallennetut laskelmat luetaan silloin uudelleen PDF:stä */
-export const PAYSLIP_PARSER_VERSION = 2
+export const PAYSLIP_PARSER_VERSION = 3
 
 export function parsePayslip(items: TextItem[]): ParsedPayslip {
   const all = rows(items)

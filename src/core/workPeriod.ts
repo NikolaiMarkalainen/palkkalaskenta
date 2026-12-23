@@ -1,7 +1,7 @@
 // Työjakso (kolmiviikkoisjakso, TES § 29): tunnit vuoroittain ja viikoittain, lisätunnit, ylityö,
 // lisätyö sopimustunneista ja se palkanmaksupäivä, jolla jakson ylityö maksetaan (sekä TES § 36 -takaraja).
 import type { HourCategory, Hours, Profile } from '../lib/types'
-import { addDays, periodOvertime, type OvertimePeriod } from './expected'
+import { addDays, hoursWithin, periodOvertime, type OvertimePeriod } from './expected'
 import { payDatesBetween, payScheduleFor, tesDueDate, threeWeekPeriodOf, type Range } from './schedule'
 import { shiftMinutes, splitShift, type ShiftSplit, type ShiftTimes } from './shiftHours'
 
@@ -77,7 +77,7 @@ export function summarizeWorkPeriod<S extends ShiftTimes>(p: Range, all: S[], pr
   const shifts: WorkPeriodShift<S>[] = list.map((s) => {
     const sp = splitShift(s)
     const before = cum
-    cum += shiftMinutes(s.start, s.end) / 60
+    cum += hoursWithin(s, p.start, p.end)
     if (!s.absence) for (const [k, v] of Object.entries(sp.hours) as [HourCategory, number][]) totals[k] = r4((totals[k] ?? 0) + v)
     const week = Math.floor((Date.parse(s.date) - Date.parse(p.start)) / (7 * 86400000)) + 1
     return { ...sp, shift: s, week, cumulative: r4(cum), overLimit: r4(Math.max(0, cum - Math.max(before, limit))) }
@@ -88,7 +88,8 @@ export function summarizeWorkPeriod<S extends ShiftTimes>(p: Range, all: S[], pr
     return { week: w, start: addDays(p.start, (w - 1) * 7), end: addDays(p.start, w * 7 - 1), hours: r4(ws.reduce((a, s) => a + s.total, 0)), shifts: ws.length }
   })
 
-  const overtime = periodOvertime(list, [p], limit, contractHours ?? undefined)[0]
+  // Jakson tunnit kalenteripäivittäin: myös edellisenä päivänä alkaneen vuoron keskiyön jälkeinen osa
+  const overtime = periodOvertime(all.filter((s) => s.date >= addDays(p.start, -1) && s.date <= p.end), [p], limit, contractHours ?? undefined)[0]
   const payDate = overtimePayDate(p, profile)
   const tesDue = tesDueDate(p.end, profile.payRhythm)
   return {

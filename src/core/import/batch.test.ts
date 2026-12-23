@@ -6,7 +6,7 @@ import type { ImportedShift, VelhoImport } from './tyovuorovelho'
 const s = (date: string, start: string, end: string, code = 'A'): ImportedShift => ({ date, start, end, code, source: 'toteutunut' })
 const file = (name: string, start: string, end: string, shifts: ImportedShift[], totals: VelhoImport['totals'] = {}): ParsedFile => ({
   name,
-  parsed: { period: { start, end }, shifts, totals, skipped: [], overtime: [], callIn: [], events: [] },
+  parsed: { period: { start, end }, shifts, totals, skipped: [], overtime: [], callIn: [], extension: [], overtimeSupplements: [], events: [] },
 })
 const view = (rows: ReturnType<typeof planShiftImport>) => rows.map((r) => `${r.date} ${r.start}-${r.end} f${r.file} ${r.status}${r.include ? '' : ' (ei)'}`)
 

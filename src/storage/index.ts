@@ -3,7 +3,7 @@
 import { liveQuery } from 'dexie'
 import { db, type FileKind, type StoredFile, type StoredPayslip, type StoredShift } from './db'
 import { PAYSLIP_PARSER_VERSION, type ParsedPayslip } from '../core/import/payslip'
-import type { Profile } from '../lib/types'
+import type { Profile, ShiftExtras } from '../lib/types'
 
 export type { StoredShift, StoredFile, StoredPayslip, FileKind }
 
@@ -69,16 +69,33 @@ export async function getShiftsBetween(from: string, to: string): Promise<Stored
 }
 
 export interface ShiftImport {
-  add: (ShiftInput & { code?: string; absence?: string; callIn?: number })[]
+  add: (ShiftInput & ShiftExtras & { code?: string; absence?: string })[]
   /** Korvattavien (päällekkäisten) vuorojen id:t */
   remove: string[]
   /** Tallennetaan tuodut PDF:t jakson tiedostoiksi */
-  files?: { file: File; periodId: string }[]
+  files?: { file: File; periodId: string; contentKey?: string }[]
 }
 
 /** Tallentaa tuonnin yhtenä transaktiona: joko kaikki tai ei mitään. */
 export async function importShifts({ add, remove, files = [] }: ShiftImport): Promise<void> {
   const t = now()
+  // Sama tuloste (sama sisältö) tallennetaan kerran, vaikka nimi olisi eri, esim. "tuloste (1).pdf".
+  // Tiedostot luetaan ennen transaktiota: muu kuin Dexie-await transaktion sisällä päättäisi sen.
+  const periodIds = [...new Set(files.map((f) => f.periodId))]
+  const stored = await db.files.where('periodId').anyOf(periodIds).filter((f) => f.kind === 'shiftlist').toArray()
+  const seen = new Set<string>()
+  for (const f of stored) {
+    seen.add(`${f.periodId}|${await fingerprint(f.blob)}`)
+    const key = f.contentKey ?? (await printoutKeyOf(f.blob))
+    if (key) seen.add(`${f.periodId}|${key}`)
+  }
+  const newFiles: typeof files = []
+  for (const f of files) {
+    const keys = [await fingerprint(f.file), ...(f.contentKey ? [f.contentKey] : [])].map((k) => `${f.periodId}|${k}`)
+    if (keys.some((k) => seen.has(k))) continue
+    keys.forEach((k) => seen.add(k))
+    newFiles.push(f)
+  }
   await db.transaction('rw', db.shifts, db.files, async () => {
     await db.shifts.bulkDelete(remove)
     await db.shifts.bulkAdd(
@@ -87,16 +104,97 @@ export async function importShifts({ add, remove, files = [] }: ShiftImport): Pr
         ...(s.code ? { code: s.code } : {}),
         ...(s.absence ? { absence: s.absence } : {}),
         ...(s.callIn ? { callIn: s.callIn } : {}),
+        ...(s.extension ? { extension: s.extension } : {}),
+        ...(s.otSupplements?.length ? { otSupplements: $plain(s.otSupplements) } : {}),
+        ...(s.planned ? { planned: $plain(s.planned) } : {}),
         source: 'velho' as const, id: newId(), createdAt: t, updatedAt: t,
       })),
     )
-    // Tuloste jakson tiedostoksi (myös kun kaikki vuorot olivat jo tallessa); samaa tiedostoa ei tallenneta kahdesti
-    for (const f of files) {
-      const existing = await db.files.where('periodId').equals(f.periodId).toArray()
-      if (existing.some((e) => e.kind === 'shiftlist' && e.name === f.file.name && e.size === f.file.size)) continue
-      await addFile(f.file, 'shiftlist', f.periodId)
+    // Tuloste jakson tiedostoksi (myös kun kaikki vuorot olivat jo tallessa)
+    for (const f of newFiles) {
+      const id = await addFile(f.file, 'shiftlist', f.periodId)
+      if (f.contentKey) await db.files.update(id, { contentKey: f.contentKey })
     }
   })
+}
+
+export interface RereadResult {
+  /** Luetut tulosteet */
+  files: number
+  /** Tulosteet, joita ei saatu luettua */
+  failed: number
+  /** Poistetut saman sisällön kaksoiskappaleet */
+  duplicates: number
+  added: number
+  replaced: number
+  updated: number
+}
+
+/**
+ * Lukee tallennetut vuorotulosteet uudelleen nykyisellä jäsentimellä ja päivittää vuorot:
+ * puuttuvat lisätään, poikkeavat päällekkäiset korvataan ja samojen aikojen vuoroihin päivitetään
+ * koodi, poissaolo ja hälytystunnit. Saman sisällön kaksoiskappaleet poistetaan tiedostolistasta.
+ */
+export async function rereadShiftFiles(): Promise<RereadResult> {
+  const result: RereadResult = { files: 0, failed: 0, duplicates: 0, added: 0, replaced: 0, updated: 0 }
+  const stored = (await db.files.where('kind').equals('shiftlist').toArray()).sort((a, b) => a.addedAt.localeCompare(b.addedAt))
+  if (!stored.length) return result
+  const [{ pdfTextItems }, { parseVelho }, { planShiftImport, printoutKey }] = await Promise.all([
+    import('../core/import/pdfText'), import('../core/import/tyovuorovelho'), import('../core/import/batch'),
+  ])
+  const files: { id: string; name: string; parsed: ReturnType<typeof parseVelho>; key: string }[] = []
+  const dupIds: string[] = []
+  for (const f of stored) {
+    try {
+      const parsed = parseVelho(await pdfTextItems(await f.blob.arrayBuffer()))
+      const key = printoutKey(parsed)
+      if (files.some((x) => x.key === key)) dupIds.push(f.id)
+      else files.push({ id: f.id, name: f.name, parsed, key })
+    } catch {
+      result.failed++
+    }
+  }
+  result.files = files.length
+  result.duplicates = dupIds.length
+  if (!files.length) {
+    await db.files.bulkDelete(dupIds)
+    return result
+  }
+  const starts = files.map((f) => f.parsed.period.start).sort()
+  const ends = files.map((f) => f.parsed.period.end).sort()
+  const existing = await getShiftsBetween(shiftDay(starts[0], -1), shiftDay(ends.at(-1)!, 1))
+  const rows = planShiftImport(files, existing)
+  const chosen = rows.filter((r) => r.include)
+  result.added = chosen.filter((r) => r.status === 'new').length
+  result.replaced = chosen.filter((r) => r.status === 'overlap').length
+
+  // Samat ajat: päivitetään tiedot, jos jäsennin lukee ne nyt toisin
+  const updates: { id: string; changes: Partial<StoredShift> }[] = []
+  for (const r of rows.filter((x) => x.status === 'same')) {
+    const e = existing.find((x) => x.date === r.date && x.start === r.start && x.end === r.end)
+    if (!e) continue
+    const want = { code: r.code || undefined, absence: r.absence, callIn: r.callIn, extension: r.extension, otSupplements: r.otSupplements?.length ? $plain(r.otSupplements) : undefined, planned: r.planned ? $plain(r.planned) : undefined }
+    const differs = (Object.keys(want) as (keyof typeof want)[]).some((k) => JSON.stringify(e[k]) !== JSON.stringify(want[k]))
+    if (differs) updates.push({ id: e.id, changes: { ...want, updatedAt: now() } })
+  }
+  result.updated = updates.length
+
+  await importShifts({
+    add: chosen.map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned }) => ({ date, start, end, code, absence, callIn, extension, otSupplements, planned })),
+    remove: [...new Set(chosen.flatMap((r) => r.conflicts.map((c) => c.id)))],
+  })
+  await db.transaction('rw', db.shifts, db.files, async () => {
+    for (const u of updates) await db.shifts.update(u.id, u.changes)
+    for (const f of files) await db.files.update(f.id, { contentKey: f.key })
+    await db.files.bulkDelete(dupIds)
+  })
+  return result
+}
+
+function shiftDay(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
 }
 
 export const allShiftDates = () =>
@@ -335,6 +433,26 @@ export const countsQuery = () =>
   liveQuery(async () => ({ shifts: await db.shifts.count(), files: await db.files.count(), payslips: await db.payslips.count() }))
 
 // ---------- Apurit ----------
+
+/** Vanhan (ilman tunnistetta tallennetun) vuorotulosteen sisältötunniste luetaan PDF:stä */
+async function printoutKeyOf(blob: Blob): Promise<string | undefined> {
+  try {
+    const [{ pdfTextItems }, { parseVelho }, { printoutKey }] = await Promise.all([
+      import('../core/import/pdfText'), import('../core/import/tyovuorovelho'), import('../core/import/batch'),
+    ])
+    return printoutKey(parseVelho(await pdfTextItems(await blob.arrayBuffer())))
+  } catch {
+    return undefined
+  }
+}
+
+/** Tiedoston sisällön tunniste (koko + FNV-1a), samojen tiedostojen tunnistamiseen nimestä riippumatta */
+async function fingerprint(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let h = 0x811c9dc5
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193)
+  return `${bytes.length}:${(h >>> 0).toString(16)}`
+}
 
 /** Svelten $state-proxy → tavallinen olio (IndexedDB ei osaa tallentaa proxyja). */
 function $plain<T>(v: T): T {

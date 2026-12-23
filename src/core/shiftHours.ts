@@ -8,17 +8,15 @@
 //  su        = sunnuntai-/pyhäpäivän kaikki tunnit; suIlta/suYo niiden ilta- ja yöosuus
 //  erla      = erityislauantain kaikki tunnit; erlaIlta/erlaYo niiden ilta- ja yöosuus
 
-import type { Hours, HourCategory } from '../lib/types'
+import type { Hours, HourCategory, ShiftExtras } from '../lib/types'
 import { dayInfo } from './holidays'
 
-export interface ShiftTimes {
+export interface ShiftTimes extends ShiftExtras {
   date: string
   start: string
   end: string
   /** Poissaolo (esim. "S" = sairaus): lasketaan työaikaan (§ 29), ei vuorolisiä */
   absence?: string
-  /** Hälytystyön korvaustunnit (§ 31) */
-  callIn?: number
 }
 
 export interface ShiftSplit {

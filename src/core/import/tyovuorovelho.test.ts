@@ -28,8 +28,9 @@ describe('TyövuoroVelho-tuonti', () => {
 
   it('vain toteutuneet; suunniteltu ilman toteutunutta ei ole tehtyä työtä; keskiyö yhdistetään', () => {
     expect(r.shifts).toEqual([
-      { date: '2026-12-28', start: '06:00', end: '14:30', code: 'A1', source: 'toteutunut' },
-      { date: '2026-12-31', start: '18:00', end: '02:00', code: 'B2', source: 'toteutunut' },
+      // suunniteltu vuoro liitetään (pidennys 30 min, § 31)
+      { date: '2026-12-28', start: '06:00', end: '14:30', code: 'A1', source: 'toteutunut', planned: { date: '2026-12-28', start: '06:00', end: '14:00' } },
+      { date: '2026-12-31', start: '18:00', end: '02:00', code: 'B2', source: 'toteutunut', planned: { date: '2026-12-31', start: '18:00', end: '02:00' } },
     ])
   })
 
@@ -96,4 +97,25 @@ describe('erikoismerkinnät, ylityö- ja hälytyssarakkeet', () => {
     expect(r.callInTotal).toBe(2)
   })
   it('palkkalajitapahtumat talteen', () => expect(r.events).toEqual(['Iltatyölisä, ylityö 50% (vartiointi) 4:00 (1.3.2027 4:00)']))
+})
+
+describe('merkintä ilman koodia (koulutus K)', () => {
+  // Keksitty tuloste: koulutuspäivät "@08:15-16:15K" ilman *-koodia
+  const r = parseVelho(page([
+    [830, [[30, 'Toteutuneet työvuorot: 1.4.2027 - 15.4.2027 (7/2027)']]],
+    [749, Object.entries(H).map(([s, x]) => [x, s] as [number, string])],
+    [720, [[30, 'to 1.4.'], [177, '@08:15-16:15K'], [263, '8:00 (8:00)']]],
+    [706, [[30, 'pe 2.4.'], [177, '@08:15-16:15K'], [263, '8:00 (8:00)']]],
+    [692, [[30, 'la 3.4.'], [177, '08:00-16:00*RA1'], [263, '8:00 (8:00)']]],
+    [678, [[30, 'su 4.4.'], [177, '00:00-00:00S']]],
+    [345, [[30, 'Maksuun'], [177, '24.00']]],
+  ]))
+  it('koodittomat merkinnät luetaan; K = poissaolokirjain', () => {
+    expect(r.shifts.map((s) => [s.date, s.start, s.end, s.code, s.absence ?? ''])).toEqual([
+      ['2027-04-01', '08:15', '16:15', '', 'K'],
+      ['2027-04-02', '08:15', '16:15', '', 'K'],
+      ['2027-04-03', '08:00', '16:00', 'RA1', ''],
+    ])
+    expect(r.skipped).toEqual([{ date: '2027-04-04', text: '00:00-00:00S' }])
+  })
 })
