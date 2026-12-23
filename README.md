@@ -53,3 +53,7 @@ npm run build    # tuotantoversio hakemistoon dist/ (staattinen, esim. GitHub Pa
 | [`docs/tes-analyysi.md`](docs/tes-analyysi.md) | TES:n laskentasäännöt pykäläviittauksin |
 
 Laskelma on apuväline, ei oikeudellinen neuvo. Epäselvissä tapauksissa käänny luottamusmiehen tai PAMin puoleen.
+
+## Lisenssi
+
+[MIT](LICENSE). Ohjelma toimitetaan sellaisenaan, ilman takuuta.
