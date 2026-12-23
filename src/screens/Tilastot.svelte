@@ -166,6 +166,62 @@
       <p class="legend subtle"><span class="ico err">✕</span> poikkeama · <span class="ico warn">!</span> tarkistettavaa · napauta pylvästä</p>
     </Card>
 
+    <Card pad={false}>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>{by === 'maksu' ? 'Maksu' : 'Kuukausi'}</th>
+              <th class="r">Tunnit</th>
+              <th class="r">Ylityö</th>
+              <th class="r">Lisät</th>
+              <th class="r">Sairaus</th>
+              <th class="r">Brutto</th>
+              <th class="r">Netto</th>
+              <th class="r">€/h</th>
+              <th class="r">Ero</th>
+              <th>Huomiot</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each rows as r (r.key)}
+              <tr class={{ click: by === 'maksu' }} onclick={() => by === 'maksu' && open(r)}>
+                <td>{by === 'maksu' ? dmy(r.key) + r.key.slice(0, 4) : `${MONTHS[Number(r.key.slice(5, 7)) - 1]} ${r.key.slice(0, 4)}`}</td>
+                <td class="r num">{hm(r.hours)}</td>
+                <td class="r num">{r.overtimeHours ? hm(r.overtimeHours) : '–'}</td>
+                <td class="r num">{money(r.supplements)}</td>
+                <td class="r num">{r.sickHours ? hm(r.sickHours) : '–'}</td>
+                <td class="r num">{money(r.gross)}</td>
+                <td class="r num">{money(r.net)}</td>
+                <td class="r num">{r.perHour ? money(r.perHour) : '–'}</td>
+                <td class={['r num', { neg: r.diff < -0.1 }]}>{signed(r.diff)}</td>
+                <td class="notes">
+                  {#if r.err}<span class="pill err"><span aria-hidden="true">✕</span> {r.err}</span>{/if}
+                  {#if r.warn}<span class="pill warn"><span aria-hidden="true">!</span> {r.warn}</span>{/if}
+                  {#if !r.err && !r.warn}<span class="pill ok"><span aria-hidden="true">✓</span></span>{/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>Yhteensä</td>
+              <td class="r num">{hm(sum.hours)}</td>
+              <td class="r num">{hm(sum.overtimeHours)}</td>
+              <td class="r num">{money(sum.supplements)}</td>
+              <td class="r num">{sum.sickHours ? hm(sum.sickHours) : '–'}</td>
+              <td class="r num">{money(sum.gross)}</td>
+              <td class="r num">{money(sum.net)}</td>
+              <td class="r num">{sum.perHour ? money(sum.perHour) : '–'}</td>
+              <td class="r num">{signed(sum.diff)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {#if by === 'maksu'}<p class="subtle tablenote">Napauta riviä nähdäksesi laskelman tarkistuksen. Ero = laskelma − odotettu.</p>{/if}
+    </Card>
+
     <Card>
       <div class="charthead">
         <h3>Ylityö {by === 'maksu' ? '3 vk jaksoittain' : 'kuukausittain (jakson päättymiskuu)'}</h3>
@@ -282,62 +338,6 @@
         </div>
       </Card>
     {/if}
-
-    <Card pad={false}>
-      <div class="tablewrap">
-        <table>
-          <thead>
-            <tr>
-              <th>{by === 'maksu' ? 'Maksu' : 'Kuukausi'}</th>
-              <th class="r">Tunnit</th>
-              <th class="r">Ylityö</th>
-              <th class="r">Lisät</th>
-              <th class="r">Sairaus</th>
-              <th class="r">Brutto</th>
-              <th class="r">Netto</th>
-              <th class="r">€/h</th>
-              <th class="r">Ero</th>
-              <th>Huomiot</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each rows as r (r.key)}
-              <tr class={{ click: by === 'maksu' }} onclick={() => by === 'maksu' && open(r)}>
-                <td>{by === 'maksu' ? dmy(r.key) + r.key.slice(0, 4) : `${MONTHS[Number(r.key.slice(5, 7)) - 1]} ${r.key.slice(0, 4)}`}</td>
-                <td class="r num">{hm(r.hours)}</td>
-                <td class="r num">{r.overtimeHours ? hm(r.overtimeHours) : '–'}</td>
-                <td class="r num">{money(r.supplements)}</td>
-                <td class="r num">{r.sickHours ? hm(r.sickHours) : '–'}</td>
-                <td class="r num">{money(r.gross)}</td>
-                <td class="r num">{money(r.net)}</td>
-                <td class="r num">{r.perHour ? money(r.perHour) : '–'}</td>
-                <td class={['r num', { neg: r.diff < -0.1 }]}>{signed(r.diff)}</td>
-                <td class="notes">
-                  {#if r.err}<span class="pill err"><span aria-hidden="true">✕</span> {r.err}</span>{/if}
-                  {#if r.warn}<span class="pill warn"><span aria-hidden="true">!</span> {r.warn}</span>{/if}
-                  {#if !r.err && !r.warn}<span class="pill ok"><span aria-hidden="true">✓</span></span>{/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td>Yhteensä</td>
-              <td class="r num">{hm(sum.hours)}</td>
-              <td class="r num">{hm(sum.overtimeHours)}</td>
-              <td class="r num">{money(sum.supplements)}</td>
-              <td class="r num">{sum.sickHours ? hm(sum.sickHours) : '–'}</td>
-              <td class="r num">{money(sum.gross)}</td>
-              <td class="r num">{money(sum.net)}</td>
-              <td class="r num">{sum.perHour ? money(sum.perHour) : '–'}</td>
-              <td class="r num">{signed(sum.diff)}</td>
-              <td></td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-      {#if by === 'maksu'}<p class="subtle tablenote">Napauta riviä nähdäksesi laskelman tarkistuksen. Ero = laskelma − odotettu.</p>{/if}
-    </Card>
 
     <h2 class="section-title">Keskituntiansio (KTA)</h2>
     <Card>
