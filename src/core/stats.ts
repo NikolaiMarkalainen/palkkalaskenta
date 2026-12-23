@@ -192,6 +192,8 @@ export interface WorkDayStats {
   breakTo?: string
   /** Sairauspäivät (S) */
   sickDays: number
+  /** Sairauspäivien päivämäärät (vuoron alkupäivä) */
+  sickDates: string[]
   /** Pisin työvuoro (h) ja sen päivä */
   longestShift?: { hours: number; date: string }
 }
@@ -226,7 +228,8 @@ export function workDayStats(shifts: { date: string; start?: string; end?: strin
     }
   }
   const breakFrom = breakTo ? new Date((day(breakTo) - longestBreak + 1) * 86400000).toISOString().slice(0, 10) : undefined
-  const sickDays = new Set(inYear.filter((s) => s.absence === 'S').map((s) => s.date)).size
+  const sickDates = [...new Set(inYear.filter((s) => s.absence === 'S').map((s) => s.date))].sort()
+  const sickDays = sickDates.length
   // Vuoron pituus kellonajoista (yön yli: loppu seuraavana päivänä)
   const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
   let longestShift: WorkDayStats['longestShift']
@@ -238,6 +241,6 @@ export function workDayStats(shifts: { date: string; start?: string; end?: strin
   }
   return {
     from, to, days, worked: work.size, absent: absent.size, longestStreak, longestBreak,
-    ...(breakFrom ? { breakFrom, breakTo } : {}), sickDays, ...(longestShift ? { longestShift } : {}),
+    ...(breakFrom ? { breakFrom, breakTo } : {}), sickDays, sickDates, ...(longestShift ? { longestShift } : {}),
   }
 }

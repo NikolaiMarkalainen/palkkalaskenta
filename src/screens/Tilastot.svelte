@@ -239,7 +239,8 @@
         <Card>
           <span class="subtle">Sairauspäivät</span>
           <strong class="num big">{wd.sickDays} pv</strong>
-          <span class="subtle">{sum.sickPay ? `sairausajan palkka ${money(sum.sickPay)}` : 'vuorotulosteiden S-merkinnät'}</span>
+          <span class="subtle">{wd.sickDates.map(dmy).join(', ')}</span>
+          <span class="subtle">{sum.sickPay ? `sairausajan palkka ${money(sum.sickPay)}` : 'vuorotulosteiden S-merkinnät'}{app.profile.karenssi !== false ? ' · sairausjakson 1. päivä palkaton (§ 41)' : ''}</span>
         </Card>
       </div>
     {/if}

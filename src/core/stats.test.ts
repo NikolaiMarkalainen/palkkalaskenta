@@ -89,7 +89,7 @@ describe('työpäivät', () => {
     ]
     expect(workDayStats(s)).toEqual({
       from: '2027-03-01', to: '2027-03-10', days: 10, worked: 5, absent: 1, longestStreak: 3, longestBreak: 3,
-      breakFrom: '2027-03-07', breakTo: '2027-03-09', sickDays: 1,
+      breakFrom: '2027-03-07', breakTo: '2027-03-09', sickDays: 1, sickDates: ['2027-03-07'],
     })
     expect(workDayStats(s, '2026')).toBeUndefined()
   })
