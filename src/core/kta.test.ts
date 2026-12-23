@@ -47,3 +47,16 @@ describe('KTA (§ 34)', () => {
     expect(q.slipKta).toEqual([17.2])
   })
 })
+
+describe('KTA-ennuste', () => {
+  it('puuttuva maksu täydennetään ennusteella; ilman vuoroja jää ennustamatta', () => {
+    const five = ['2027-01-15', '2027-01-29', '2027-02-15', '2027-02-26', '2027-03-15'].map((d) => slip(d, base(60)))
+    const forecast = (d: string) => (d === '2027-03-31' ? { payDate: d, lines: [l('tuntipalkka', 40, 600), l('yo', 40, 100)] } : undefined)
+    const [q] = ktaByQuarter(five, '2xkk', rate, forecast)
+    expect(q.complete).toBe(false)
+    expect(q.estimate).toMatchObject({ predicted: ['2027-03-31'], unpredicted: [], hours: 340, pay: 5 * 1032 + 700 })
+    expect(q.estimate!.kta).toBe(Math.round(((5 * 1032 + 700) / 340) * 100) / 100)
+    const [q2] = ktaByQuarter(five, '2xkk', rate, () => undefined)
+    expect(q2.estimate).toBeUndefined()
+  })
+})

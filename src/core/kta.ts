@@ -43,7 +43,19 @@ export interface QuarterKta {
   appliesTo: { quarter: string; start: string; end: string }
   /** Laskelmilla näkyvä KTA seuraavalla neljänneksellä */
   slipKta: number[]
+  /**
+   * Ennuste, kun puuttuvat maksut täydennetään tallennettujen vuorojen ennusteilla (ei oleteta lisävuoroja).
+   * Puuttuu, jos neljännes on täydellinen tai yhtäkään puuttuvaa maksua ei voitu ennustaa.
+   */
+  estimate?: { predicted: string[]; unpredicted: string[]; pay: number; hours: number; raw?: number; rawWithExtras?: number; kta?: number }
 }
+
+/** Laskelman kaltainen ennuste (riittää KTA:han: lajit, tunnit, summat) */
+export interface SlipLike {
+  payDate: string
+  lines: KtaLine[]
+}
+type KtaLine = { kind: LineKind; qty?: number; total: number }
 
 const r2 = (v: number) => Math.round(v * 100) / 100
 const r4 = (v: number) => Math.round(v * 10000) / 10000
@@ -63,7 +75,12 @@ function nextQuarter(q: { end: string }) {
 }
 
 /** KTA neljänneksittäin tuoduista laskelmista (uusin ensin) */
-export function ktaByQuarter(slips: ParsedPayslip[], rhythm: Profile['payRhythm'], tableRate: (date: string) => number | undefined): QuarterKta[] {
+export function ktaByQuarter(
+  slips: ParsedPayslip[],
+  rhythm: Profile['payRhythm'],
+  tableRate: (date: string) => number | undefined,
+  forecast?: (payDate: string) => SlipLike | undefined,
+): QuarterKta[] {
   const groups = new Map<string, ParsedPayslip[]>()
   for (const s of slips) {
     const q = quarterOf(s.payDate).quarter
@@ -73,10 +90,7 @@ export function ktaByQuarter(slips: ParsedPayslip[], rhythm: Profile['payRhythm'
   for (const list of groups.values()) {
     const q = quarterOf(list[0].payDate)
     const lines = list.flatMap((s) => s.lines)
-    const sum = (set: Set<LineKind>) => lines.filter((l) => set.has(l.kind)).reduce((a, l) => a + l.total, 0)
-    const pay = r2(sum(PAY_KINDS))
-    const hours = r4(lines.filter((l) => HOUR_KINDS.has(l.kind)).reduce((a, l) => a + (l.qty ?? 0), 0))
-    const extras = r2(sum(EXTRA_KINDS))
+    const { pay, hours, extras, sum } = totalsOf(lines)
     const payDates = list.map((s) => s.payDate).sort()
     const expectedDates = payDatesBetween(q.start, q.end, rhythm)
     const missing = expectedDates.filter((d) => !payDates.includes(d))
@@ -96,8 +110,38 @@ export function ktaByQuarter(slips: ParsedPayslip[], rhythm: Profile['payRhythm'
       floor,
       kta: raw !== undefined ? Math.max(raw, floor ?? 0) : undefined,
       appliesTo,
+      ...estimateOf(list, missing, forecast, floor),
       slipKta: [...new Set(slips.filter((s) => s.payDate >= appliesTo.start && s.payDate <= appliesTo.end && s.kta).map((s) => s.kta!))],
     })
   }
   return out.sort((a, b) => b.quarter.localeCompare(a.quarter))
+}
+
+function totalsOf(lines: KtaLine[]) {
+  const sum = (set: Set<LineKind>) => lines.filter((l) => set.has(l.kind)).reduce((a, l) => a + l.total, 0)
+  return {
+    pay: r2(sum(PAY_KINDS)),
+    hours: r4(lines.filter((l) => HOUR_KINDS.has(l.kind)).reduce((a, l) => a + (l.qty ?? 0), 0)),
+    extras: r2(sum(EXTRA_KINDS)),
+    sum,
+  }
+}
+
+function estimateOf(list: ParsedPayslip[], missing: string[], forecast: ((d: string) => SlipLike | undefined) | undefined, floor: number | undefined) {
+  if (!missing.length || !forecast) return {}
+  const preds = missing.map((d) => ({ d, p: forecast(d) })).filter((x) => x.p && totalsOf(x.p.lines).hours > 0)
+  if (!preds.length) return {}
+  const t = totalsOf([...list.flatMap((s) => s.lines), ...preds.flatMap((x) => x.p!.lines)])
+  const raw = t.hours > 0 ? r2(t.pay / t.hours) : undefined
+  return {
+    estimate: {
+      predicted: preds.map((x) => x.d),
+      unpredicted: missing.filter((d) => !preds.some((x) => x.d === d)),
+      pay: t.pay,
+      hours: t.hours,
+      raw,
+      rawWithExtras: t.hours > 0 ? r2((t.pay + t.extras) / t.hours) : undefined,
+      kta: raw !== undefined ? Math.max(raw, floor ?? 0) : undefined,
+    },
+  }
 }

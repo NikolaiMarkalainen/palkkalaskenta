@@ -6,6 +6,8 @@
   import { issueSummary, statRows, totals, type StatRow } from '../core/stats'
   import { baseHourly } from '../core/expected'
   import { ktaByQuarter } from '../core/kta'
+  import { predictPayslip } from '../core/forecast'
+  import { payScheduleFor, tesDueDate } from '../core/schedule'
   import { hm, money, signed } from '../lib/format'
   import { go } from '../lib/router.svelte'
   import { app, ui } from '../lib/state.svelte'
@@ -30,7 +32,12 @@
   const rows = $derived(statRows(items, by))
   const sum = $derived(totals(rows))
   const issues = $derived(issueSummary(items))
-  const ktas = $derived(ktaByQuarter(parsedAll, app.profile.payRhythm, (d) => baseHourly(app.profile, d)))
+  // Puuttuvat maksut täydennetään tallennettujen vuorojen ennusteella (ei oleteta lisävuoroja)
+  const ktas = $derived(
+    ktaByQuarter(parsedAll, app.profile.payRhythm, (d) => baseHourly(app.profile, d), (d) =>
+      $allShifts?.length ? predictPayslip(d, app.profile, $allShifts, parsedAll) : undefined,
+    ),
+  )
   const qName = (q: string) => `${['tammi–maalis', 'huhti–kesä', 'heinä–syys', 'loka–joulu'][Number(q.slice(-1)) - 1]}kuu ${q.slice(0, 4)}`
   // Kaaviot vanhimmasta uusimpaan
   const chrono = $derived([...rows].reverse())
@@ -48,6 +55,16 @@
     if (!s) return
     ui.payslipId = s.id
     go('tarkistus')
+  }
+  // Maksu → 3 vk ylityöjaksot, jotka sillä maksetaan, ja TES § 36 -määräpäivä
+  const otPeriods = (payDate: string) => {
+    const o = payScheduleFor(payDate, app.profile).overtime
+    return o.rule === '3vk' ? o.periods.map((p) => ({ ...p, due: tesDueDate(p.end, app.profile.payRhythm) })) : []
+  }
+  const otTip = (r: StatRow) => {
+    const ps = by === 'maksu' ? otPeriods(r.key) : []
+    const per = ps.map((p) => `jakso ${dmy(p.start)}–${dmy(p.end)}${p.due !== r.key ? ` (TES: viimeistään ${dmy(p.due)})` : ''}`).join(', ')
+    return `${long(r)} · ${money(r.overtimePay)}${per ? ` · ${per}` : ''}`
   }
   const dmy = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}.`
 </script>
@@ -104,9 +121,26 @@
         ariaLabel="Ylityötunnit"
         format={h0}
         height={120}
-        items={chrono.map((r) => ({ key: r.key, label: short(r), value: r.overtimeHours, tip: `${long(r)} · ${money(r.overtimePay)}` }))}
+        items={chrono.map((r) => ({ key: r.key, label: short(r), value: r.overtimeHours, tip: otTip(r) }))}
       />
-      <p class="subtle legend">Ylityö näkyy sillä laskelmalla, jolla se maksettiin (3 vk jakson jälkeen).</p>
+      <p class="subtle legend">
+        Pylväs on maksupäivän kohdalla: ylityö lasketaan 3 viikon jaksoittain (yli {app.profile.overtimeLimit || 120} h) ja maksetaan jakson jälkeen,
+        ei samassa erässä kuin itse työ.
+      </p>
+      {#if by === 'maksu'}
+        <ul class="otmap">
+          {#each chrono as r (r.key)}
+            {#each otPeriods(r.key) as p, i (p.start)}
+              <li>
+                <span>Jakso {dmy(p.start)}–{dmy(p.end)}</span>
+                <span class="subtle">→ maksettu {dmy(r.key)}</span>
+                <strong class="num">{i > 0 ? '' : r.overtimeHours ? `${hm(r.overtimeHours)} h` : 'ei ylityötä'}</strong>
+                {#if p.due !== r.key}<span class="pill warn"><span aria-hidden="true">!</span> TES § 36: viimeistään {dmy(p.due)}</span>{/if}
+              </li>
+            {/each}
+          {/each}
+        </ul>
+      {/if}
     </Card>
 
     <Card pad={false}>
@@ -189,6 +223,18 @@
             {#if !q.complete}
               <span class="pill warn"><span aria-hidden="true">!</span> Kesken: puuttuu {q.missing.map(dmy).join(', ')}</span>
             {/if}
+            {#if q.estimate}
+              <div class="estimate">
+                <div class="spread">
+                  <span>Ennuste, kun {q.estimate.predicted.map(dmy).join(', ')} lasketaan tallennetuista vuoroista</span>
+                  <strong class="num">{q.estimate.kta !== undefined ? money(q.estimate.kta) : '–'}</strong>
+                </div>
+                <span class="subtle">
+                  {money(q.estimate.pay)} / {hm(q.estimate.hours)} h{#if q.estimate.rawWithExtras !== undefined && q.estimate.rawWithExtras !== q.estimate.raw} · hälytys ja pidennys mukana {money(q.estimate.rawWithExtras)}{/if}
+                  · ei oletettuja lisävuoroja{#if q.estimate.unpredicted.length} · ei vuoroja maksuille {q.estimate.unpredicted.map(dmy).join(', ')}{/if}
+                </span>
+              </div>
+            {/if}
             <span class="subtle">
               Käytetään {qName(q.appliesTo.quarter)}{#if q.slipKta.length} · laskelmilla {q.slipKta.map((k) => money(k)).join(', ')}{/if}
             </span>
@@ -263,12 +309,16 @@
   .what .subtle { font-size: 0.78rem; }
   .amt { font-weight: 600; }
   .small { font-size: 0.78rem; margin: 0; }
+  .otmap { list-style: none; margin: 8px 0 0; padding: 0; font-size: 0.82rem; }
+  .otmap li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .otmap strong { margin-left: auto; }
   .ktainfo { margin-bottom: 10px; line-height: 1.45; }
   .kta { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; }
   .kta li { display: flex; flex-direction: column; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .kta li:first-child { padding-top: 0; }
   .kta .subtle { font-size: 0.8rem; }
   .kta .pill { align-self: flex-start; }
+  .estimate { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2, rgba(127, 127, 127, 0.08)); border: 1px dashed var(--line); }
   .spread { display: flex; justify-content: space-between; gap: 8px; }
   .link { border: 0; background: none; padding: 0; color: var(--brand-2); text-decoration: underline; font: inherit; cursor: pointer; }
 </style>
