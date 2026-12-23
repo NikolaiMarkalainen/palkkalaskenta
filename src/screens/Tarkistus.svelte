@@ -1,5 +1,6 @@
 <script lang="ts">
   import Card from '../components/Card.svelte'
+  import WeekendCalendar from '../components/WeekendCalendar.svelte'
   import PayShifts from '../components/PayShifts.svelte'
   import SourceFiles from '../components/SourceFiles.svelte'
   import PayslipPicker, { type PickerItem } from '../components/PayslipPicker.svelte'
@@ -69,6 +70,12 @@
   const range = (r: { start: string; end: string }) => `${date(r.start)} – ${date(r.end)}`
 </script>
 
+{#snippet weekendCal(friday: string)}
+  {#each (result.expected.longWeekends ?? []).filter((m) => m.friday === friday) as m (m.friday)}
+    <WeekendCalendar shifts={$shiftsQ ?? []} from={m.previousFree} to={m.friday} />
+  {/each}
+{/snippet}
+
 {#snippet checkList(list: Check[], tagged: boolean)}
   <Card pad={false}>
     <ul class="checks">
@@ -97,6 +104,9 @@
                 </div>
               {/if}
               <p>{c.explanation ?? 'Täsmää.'}</p>
+              {#if c.id.startsWith('saatava-pitkavkl-')}
+                {@render weekendCal(c.id.slice('saatava-pitkavkl-'.length))}
+              {/if}
             </div>
           {/if}
         </li>
