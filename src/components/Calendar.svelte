@@ -1,5 +1,6 @@
 <script lang="ts">
   import { dayInfo } from '../core/holidays'
+  import { absenceLabel, isTraining } from '../lib/absence'
   import type { ShiftSplit } from '../core/shiftHours'
   import type { StoredShift } from '../storage'
 
@@ -45,6 +46,9 @@
   })
 
   const listFor = (date: string) => byDate.get(date) ?? []
+  // Poissaolo (esim. S = sairaus) näytetään kirjaimella, ei kellonajalla; koulutus on työtä
+  const isAbsence = (s: Row) => !!s.absence && !isTraining(s.absence)
+  const absences = (date: string) => listFor(date).filter(isAbsence).map((s) => absenceLabel(s.absence!).toLowerCase())
 
   /** Vuoron väri: alkupäivän tyyppi (su/pyhä, ErLa), muuten hallitseva vuorokaudenaika */
   function tone(s: Row): string {
@@ -82,14 +86,18 @@
           },
         ]}
         aria-selected={d.date === selected}
-        aria-label="{d.day}.{d.date.slice(5, 7).replace(/^0/, '')}. {listFor(d.date).length ? `${listFor(d.date).length} vuoroa` : 'ei vuoroja'}{d.info.name ? `, ${d.info.name}` : ''}"
+        aria-label="{d.day}.{d.date.slice(5, 7).replace(/^0/, '')}. {listFor(d.date).length ? `${listFor(d.date).length} vuoroa` : 'ei vuoroja'}{absences(d.date).length ? `, ${absences(d.date).join(', ')}` : ''}{d.info.name ? `, ${d.info.name}` : ''}"
         onclick={() => onselect(d.date)}
       >
         <span class="num">{d.day}</span>
         {#if d.info.name}<span class="hol" title={d.info.name}></span>{/if}
         <span class="chips">
           {#each listFor(d.date).slice(0, 2) as s (s.id)}
-            <span class="chip {tone(s)}">{s.start}</span>
+            {#if isAbsence(s)}
+              <span class="chip abs" title="{absenceLabel(s.absence!)} {s.start}–{s.end}">{s.absence}</span>
+            {:else}
+              <span class="chip {tone(s)}">{s.start}</span>
+            {/if}
           {/each}
           {#if listFor(d.date).length > 2}<span class="more">+{listFor(d.date).length - 2}</span>{/if}
         </span>
@@ -151,6 +159,7 @@
   .chip.yo { background: var(--c-yo); }
   .chip.su { background: var(--c-su); }
   .chip.erla { background: var(--c-erla); }
+  .chip.abs { background: var(--err-soft); color: var(--err); box-shadow: inset 0 0 0 1.5px var(--err); }
   .more { font-size: 0.62rem; text-align: center; color: var(--ink-3); }
   @media (min-width: 600px) {
     .cell { min-height: 78px; padding: 6px; }

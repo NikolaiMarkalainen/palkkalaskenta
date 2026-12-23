@@ -171,6 +171,7 @@
         <span><i style:background="var(--c-ilta)"></i>Ilta</span>
         <span><i style:background="var(--c-yo)"></i>Yö</span>
         <span><i style:background="var(--c-su)"></i>Su/pyhä</span>
+        <span><b class="abs">S</b>Sairaus</span>
         <span><i class="range"></i>Valittu jakso</span>
       </div>
     </Card>
@@ -449,6 +450,7 @@
   .legend span { display: inline-flex; align-items: center; gap: 5px; }
   .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
   .legend i.range { background: var(--brand-soft); border: 1px solid var(--brand); }
+  .legend b.abs { font-size: 0.62rem; line-height: 1; padding: 1px 3px; border-radius: 3px; background: var(--err-soft); color: var(--err); box-shadow: inset 0 0 0 1px var(--err); }
 
   .dayhead { margin-bottom: 8px; }
   .holtoggle { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: inherit; }
