@@ -47,7 +47,9 @@
 
   // Karenssipäivät (§ 41): poikkeuksen voi merkitä suoraan tästä
   const karenssi = $derived(result.expected.karenssi ?? [])
+  const waived = $derived(result.expected.karenssiWaived ?? [])
   const exempt = (d: string) => saveProfile({ ...$state.snapshot(app.profile), karenssiExempt: [...new Set([...(app.profile.karenssiExempt ?? []), d])].sort() })
+  const unexempt = (d: string) => saveProfile({ ...$state.snapshot(app.profile), karenssiExempt: (app.profile.karenssiExempt ?? []).filter((x) => x !== d) })
 
   // Valitsimen tilat: kunkin laskelman vertailu kaikilla tallennetuilla vuoroilla
   const allShifts = shiftsBetween('0000-01-01', '9999-12-31')
@@ -154,8 +156,8 @@
     {/if}
   {/if}
 
-  {#if karenssi.length}
-    <Card tone="warn">
+  {#if karenssi.length || waived.length}
+    <Card tone={karenssi.length ? 'warn' : undefined}>
       <h3>Karenssipäivä (TES § 41)</h3>
       <p class="small">
         Alle 2 vuoden työsuhteessa sairauden ensimmäinen päivä on palkaton. Laki (TSL 2:11) ei tunne karenssia, vaan se perustuu TES:iin.
@@ -166,6 +168,12 @@
           <li>
             <span><strong>{date(k.date)}</strong> · {hm(k.hours)} h palkatonta</span>
             <button class="btn small-btn" onclick={() => exempt(k.date)}>Maksetaan silti</button>
+          </li>
+        {/each}
+        {#each waived as k (k.date)}
+          <li>
+            <span><strong>{date(k.date)}</strong> · {hm(k.hours)} h maksetaan (poikkeus)</span>
+            <button class="btn small-btn" onclick={() => unexempt(k.date)}>Palauta palkattomaksi</button>
           </li>
         {/each}
       </ul>

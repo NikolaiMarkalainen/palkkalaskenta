@@ -21,7 +21,5 @@
   .warn { border-left: 4px solid var(--warn); }
   .err { border-left: 4px solid var(--err); }
   .brand { background: var(--brand); border-color: var(--brand); color: #fff; }
-  @media (prefers-color-scheme: dark) {
-    .brand { background: var(--brand-soft); border-color: var(--line); color: var(--ink); }
-  }
+  :global(:root[data-theme='dark']) .brand { background: var(--brand-soft); border-color: var(--line); color: var(--ink); }
 </style>

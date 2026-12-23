@@ -301,6 +301,11 @@ describe('karenssipäivä (§ 41) ja kalenteripäivät', () => {
     expect(e.karenssi).toEqual([{ date: '2027-03-02', hours: 8 }, { date: '2027-03-05', hours: 8 }, { date: '2027-03-08', hours: 8 }])
     expect(byKind(e.lines).sairaus).toEqual([0.25, 17.65, 1, 4.41])
   })
+  it('maksettavaksi asetettu karenssipäivä näkyy poikkeuksena (voi perua)', () => {
+    const e = expectedPay({ period: MARCH_A, shifts: sick, profile: profile({ employmentStart: '2026-05-04', karenssiExempt: ['2027-03-05'] }), kta: 17.65 })
+    expect(e.karenssi.map((k) => k.date)).toEqual(['2027-03-02', '2027-03-08'])
+    expect(e.karenssiWaived).toEqual([{ date: '2027-03-05', hours: 8 }])
+  })
   it('yli 2 vuoden työsuhde, poikkeus tai karenssi pois → maksetaan', () => {
     expect(karenssiDays(sick, { employmentStart: '2025-01-01' })).toEqual([])
     expect(karenssiDays(sick, { employmentStart: '2025-03-05' })).toEqual(['2027-03-02']) // 5.3.2027 työsuhde on kestänyt 2 v

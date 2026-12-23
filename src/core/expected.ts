@@ -75,6 +75,8 @@ export interface ExpectedPay {
   extensions: ExtensionCheck[]
   /** Karenssipäivien palkattomat sairaustunnit (§ 41) */
   karenssi: { date: string; hours: number }[]
+  /** Karenssipäivät, jotka on asetettu maksettaviksi (poikkeus), tämän maksun sairaustunnein */
+  karenssiWaived: { date: string; hours: number }[]
   /** Jaksot, joilla laskettiin */
   schedule: Schedule
 }
@@ -319,6 +321,9 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
   const q = (h: number) => r2(h)
   const karenssi = karenssiDays(o.shifts, o.profile)
   const karenssiHours: { date: string; hours: number }[] = []
+  const exemptSet = new Set(o.profile.karenssiExempt ?? [])
+  const waived = exemptSet.size ? karenssiDays(o.shifts, { ...o.profile, karenssiExempt: [] }).filter((d) => exemptSet.has(d)) : []
+  const waivedHours: { date: string; hours: number }[] = []
   let hours = 0
   let hoursRounded = 0
   let absenceHours = 0
@@ -337,6 +342,10 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
           const h = hoursWithin(s, d, d)
           if (h) karenssiHours.push({ date: d, hours: r4(h) })
           unpaid += h
+        }
+        for (const d of waived) {
+          const h = hoursWithin(s, d, d)
+          if (h) waivedHours.push({ date: d, hours: r4(h) })
         }
       }
       if (isHourly) {
@@ -449,6 +458,7 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     section10: s10,
     absenceHours: r4(absenceHours),
     karenssi: karenssiHours,
+    karenssiWaived: waivedHours,
     extensions: extensionChecks(baseShifts),
     section10Amount: o.kta && s10h ? r2(s10h * o.kta * 0.5) : undefined,
     schedule: sch,

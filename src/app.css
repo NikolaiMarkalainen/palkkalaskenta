@@ -90,7 +90,7 @@ a { color: var(--brand-2); }
 }
 .btn:active { transform: scale(0.98); }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-@media (prefers-color-scheme: dark) { .btn.primary { color: #10161d; } }
+:root[data-theme='dark'] .btn.primary { color: #10161d; }
 .btn.block { width: 100%; }
 
 .section-title {
