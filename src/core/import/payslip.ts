@@ -69,7 +69,7 @@ export interface ParsedPayslip {
 }
 
 export class NotPayslipError extends Error {
-  constructor(msg = 'Tiedosto ei näytä tunnetulta palkkalaskelmalta.') {
+  constructor(msg = 'Tiedosto ei näytä tunnetulta palkkalaskelmalta. Tuettu: Maventan palkkalaskelma (PDF).') {
     super(msg)
   }
 }

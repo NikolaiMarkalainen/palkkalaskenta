@@ -148,13 +148,17 @@
       </span>
       <span class="droptext">
         <strong>{busy ? progress || 'Luetaan…' : 'Tuo palkkalaskelmia'}</strong>
-        <span class="subtle">{busy ? 'Hetki…' : 'Valitse tai pudota yksi tai useampi PDF'}</span>
+        <span class="subtle">{busy ? 'Hetki…' : 'Maventa-palkkalaskelma (PDF) · yksi tai useampi'}</span>
       </span>
       {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
     </button>
     <p class="privacy subtle">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg>
       Luetaan vain tällä laitteella. Nimeä, henkilötunnusta tai osoitetta ei tallenneta erikseen.
+    </p>
+    <p class="formats subtle">
+      <strong>Tuetut tiedostot:</strong> Maventan palkkalaskelma PDF-tiedostona (palkkalajikoodit, esim. 11005 tasopalkka).
+      Muiden palkanlaskentajärjestelmien laskelmia ei vielä tunnisteta. Vuorot tuodaan erikseen Vuorot-sivulla (TyövuoroVelho).
     </p>
     <input bind:this={input} type="file" accept="application/pdf,.pdf" multiple hidden onchange={pick} />
     {#if results.length}
@@ -371,4 +375,5 @@
     .chev { display: none; }
     .actions { padding-left: 74px; }
   }
+  .formats { margin: 0; font-size: 0.8rem; line-height: 1.45; }
 </style>

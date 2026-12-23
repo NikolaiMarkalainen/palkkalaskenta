@@ -397,6 +397,16 @@
     </div>
   </Card>
 
+  <h2 class="section-title">Tuetut tiedostot</h2>
+  <Card>
+    <ul class="formats">
+      <li><strong>Vuorot:</strong> TyövuoroVelhon henkilökohtainen tuloste <em>Toteutuneet työvuorot</em> (PDF). Tuodaan Vuorot-sivulla.</li>
+      <li><strong>Palkkalaskelmat:</strong> Maventan palkkalaskelma (PDF). Tuodaan Laskelmat-sivulla.</li>
+      <li><strong>Verokortti:</strong> luvut syötetään käsin Verokortti-osiossa (tuloraja ja prosentit).</li>
+    </ul>
+    <p class="subtle small-note">Muita järjestelmiä ei vielä tunnisteta. Tiedostot luetaan vain tällä laitteella, eikä niitä lähetetä minnekään.</p>
+  </Card>
+
   <h2 class="section-title">Tiedot tällä laitteella</h2>
   <Card>
     <div class="stack">
@@ -509,4 +519,6 @@
   }
   .extra .name { grid-column: 1 / -1; }
   .extra .remove { align-self: end; color: var(--err); }
+  .formats { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
+  .small-note { margin: 10px 0 0; font-size: 0.8rem; }
 </style>

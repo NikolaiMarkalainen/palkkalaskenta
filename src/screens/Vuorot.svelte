@@ -146,6 +146,10 @@
     <button class="btn" onclick={() => (editing = null)}>＋ Lisää vuoro</button>
     <input bind:this={importInput} type="file" accept="application/pdf,.pdf" multiple hidden onchange={pickImport} />
   </div>
+  <p class="formats subtle">
+    <strong>Tuetut tiedostot:</strong> TyövuoroVelhon henkilökohtainen tuloste <em>Toteutuneet työvuorot</em> (PDF), yksi palkanmaksujakso
+    kerrallaan. Useita tulosteita voi tuoda kerralla. Muita vuorolistoja ei vielä tunnisteta: lisää vuorot silloin käsin.
+  </p>
 
   <div class="seg" role="tablist" aria-label="Näkymä">
     <button role="tab" aria-selected={view === 'kalenteri'} class={{ on: view === 'kalenteri' }} onclick={() => (view = 'kalenteri')}>Kalenteri</button>
@@ -424,6 +428,7 @@
 
 <style>
   .toolbar { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; }
+  .formats { margin: -4px 2px 0; font-size: 0.8rem; line-height: 1.45; }
   .toolbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .seg {
     display: grid;

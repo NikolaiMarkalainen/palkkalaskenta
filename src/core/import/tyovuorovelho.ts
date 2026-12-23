@@ -103,7 +103,7 @@ export function parseOvertimeSupplements(events: string[]): OvertimeSupplement[]
 
 export class NotVelhoError extends Error {
   constructor() {
-    super('Tiedosto ei näytä TyövuoroVelhon "Toteutuneet työvuorot" -tulosteelta.')
+    super('Tiedosto ei näytä TyövuoroVelhon "Toteutuneet työvuorot" -tulosteelta. Vain TyövuoroVelhon henkilökohtainen tuloste (PDF) tunnistetaan.')
   }
 }
 
