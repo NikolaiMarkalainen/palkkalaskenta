@@ -48,6 +48,19 @@
 </script>
 
 <div class="stack">
+  <section class="about" aria-label="Tietoa sovelluksesta">
+    <p>
+      Palkkatarkistin on tehty ensisijaisesti <strong>Palmian järjestyksenvalvojille</strong>: tiedostojen tuonti tukee
+      Palmian käyttämiä järjestelmiä (TyövuoroVelhon vuorotulosteet ja Maventan palkkalaskelmat), ja palkka lasketaan
+      vartiointialan TES:n mukaan.
+    </p>
+    <p class="subtle">
+      Jos haluat oman työnantajasi palkkalaskelma- tai vuorojärjestelmän tuen, ota yhteyttä sivuston ylläpitäjään:
+      <a href="https://github.com/NikolaiMarkalainen/palkkalaskenta/issues" target="_blank" rel="noopener noreferrer">GitHub-sivun Issues-osio</a>.
+      Sovellus ei ole Palmian virallinen palvelu.
+    </p>
+  </section>
+
   <Card>
     <div class="spread">
       <div>
@@ -223,6 +236,9 @@
   .list button > div { display: flex; flex-direction: column; gap: 2px; }
   .list .right { align-items: flex-end; }
   .privacy { text-align: center; padding: 8px 12px; }
+  .about { padding: 12px 16px; border-radius: var(--radius); background: var(--brand-soft); border: 1px solid var(--line); font-size: 0.88rem; line-height: 1.5; }
+  .about p { margin: 0; }
+  .about p + p { margin-top: 6px; font-size: 0.82rem; }
   .statlink {
     display: grid; grid-template-columns: 24px 1fr auto; gap: 12px; align-items: center; width: 100%; text-align: left;
     padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink);

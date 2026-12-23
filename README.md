@@ -9,6 +9,10 @@ tasopalkka, ylityö, ilta-, yö- ja lauantailisät, sunnuntai- ja pyhäkorotukse
 
 **Tuetut tiedostot:**
 
+Tehty ensisijaisesti Palmian järjestyksenvalvojille: tuonnit tukevat Palmian käyttämiä järjestelmiä (TyövuoroVelho, Maventa).
+Jos haluat oman työnantajasi palkkalaskelma- tai vuorojärjestelmän tuen, avaa [issue](https://github.com/NikolaiMarkalainen/palkkalaskenta/issues).
+Sovellus ei ole Palmian virallinen palvelu.
+
 | Mitä | Tiedosto |
 |---|---|
 | Vuorot | TyövuoroVelhon henkilökohtainen tuloste "Toteutuneet työvuorot" tai "Suunnitellut työvuorot" (PDF) |
