@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Check, Comparison } from './compare'
 import type { LineKind, ParsedPayslip } from './import/payslip'
-import { issueSummary, missingAmount, statRow, statRows, totals, workDayStats } from './stats'
+import { issueSummary, missingAmount, statRow, statRows, totals, workDayStats, workDaysBy } from './stats'
 
 const line = (kind: LineKind, qty: number | undefined, total: number) => ({ code: '', label: kind, kind, qty, total })
 const slip = (payDate: string, extra: ReturnType<typeof line>[] = []): ParsedPayslip =>
@@ -92,6 +92,20 @@ describe('työpäivät', () => {
       streakFrom: '2027-03-01', streakTo: '2027-03-03', breakFrom: '2027-03-07', breakTo: '2027-03-09', sickDays: 1, sickDates: ['2027-03-07'],
     })
     expect(workDayStats(s, '2026')).toBeUndefined()
+  })
+  it('kuukausittain ja jaksoittain, ikkunat rajattu vuorojen kattamaan aikaan', () => {
+    const s = [{ date: '2027-03-10' }, { date: '2027-03-20' }, { date: '2027-03-21', absence: 'S' }, { date: '2027-04-02' }]
+    const m = workDaysBy(s, 'kuukausi', '2xkk')
+    expect(m.map((r) => [r.key, r.from, r.to, r.days, r.worked, r.sickDays, r.clipped])).toEqual([
+      ['2027-04-01', '2027-04-01', '2027-04-02', 2, 1, 0, true],
+      ['2027-03-01', '2027-03-10', '2027-03-31', 22, 2, 1, true],
+    ])
+    const j = workDaysBy(s, 'jakso', '2xkk')
+    expect(j.map((r) => [r.from, r.to, r.worked])).toEqual([
+      ['2027-04-01', '2027-04-02', 1],
+      ['2027-03-16', '2027-03-31', 1],
+      ['2027-03-10', '2027-03-15', 1],
+    ])
   })
   it('pisin vuoro (myös yön yli), sairausvuoro ei ole vuoro', () => {
     const s = [

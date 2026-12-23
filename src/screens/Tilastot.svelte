@@ -4,7 +4,7 @@
   import { overtimeByPeriod } from '../core/overtimeStats'
   import Card from '../components/Card.svelte'
   import { checkPay } from '../core/check'
-  import { issueSummary, statRows, totals, workDayStats, type StatRow } from '../core/stats'
+  import { issueSummary, statRows, totals, workDayStats, workDaysBy, type StatRow } from '../core/stats'
   import { baseHourly } from '../core/expected'
   import { ktaByQuarter } from '../core/kta'
   import { predictPayslip } from '../core/forecast'
@@ -54,6 +54,8 @@
   })
   const otWorkedSum = $derived(otRows.reduce((a, r) => a + (r.worked ?? 0), 0))
   const hasOt = (p: { worked?: number; paid?: number }) => (p.worked ?? 0) > 0 || (p.paid ?? 0) > 0
+  let wdBy = $state<'kuukausi' | 'jakso'>('kuukausi')
+  const wdRows = $derived($allShifts ? workDaysBy($allShifts, wdBy, app.profile.payRhythm, year === 'kaikki' ? undefined : year) : [])
   const wd = $derived($allShifts ? workDayStats($allShifts, year === 'kaikki' ? undefined : year) : undefined)
   const rows = $derived(statRows(items, by))
   const sum = $derived(totals(rows))
@@ -219,7 +221,13 @@
     </Card>
 
     {#if wd}
-      <h2 class="section-title">Työpäivät</h2>
+      <div class="sechead">
+        <h2 class="section-title">Työpäivät</h2>
+        <div class="seg small-seg" role="tablist" aria-label="Työpäivien ryhmittely">
+          <button role="tab" aria-selected={wdBy === 'kuukausi'} class={{ on: wdBy === 'kuukausi' }} onclick={() => (wdBy = 'kuukausi')}>Kuukausi</button>
+          <button role="tab" aria-selected={wdBy === 'jakso'} class={{ on: wdBy === 'jakso' }} onclick={() => (wdBy = 'jakso')}>Palkkajakso</button>
+        </div>
+      </div>
       <div class="tiles">
         <Card>
           <span class="subtle">Työpäiviä</span>
@@ -242,6 +250,37 @@
           <span class="subtle">{wd.sickDates.map(dmy).join(', ')}</span>
         </Card>
       </div>
+      <Card pad={false}>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>{wdBy === 'kuukausi' ? 'Kuukausi' : 'Palkkajakso'}</th>
+                <th class="r">Työpäiviä</th>
+                <th class="r">%</th>
+                <th class="r">Pisin putki</th>
+                <th class="r">Pisin vapaa</th>
+                <th class="r">Sairaus</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each wdRows as r (r.key)}
+                <tr>
+                  <td>
+                    {wdBy === 'kuukausi' ? `${MONTHS[Number(r.key.slice(5, 7)) - 1]}kuu ${r.key.slice(0, 4)}` : `${dmy(r.from)}–${dmy(r.to)}${r.to.slice(0, 4)}`}
+                    {#if r.clipped}<span class="subtle small"> ({dmy(r.from)}–{dmy(r.to)} asti tuotu)</span>{/if}
+                  </td>
+                  <td class="r num">{r.worked} / {r.days}</td>
+                  <td class="r num">{pct(r.worked / r.days)}</td>
+                  <td class="r num">{r.longestStreak} pv</td>
+                  <td class="r num">{r.longestBreak} pv</td>
+                  <td class="r num">{r.sickDays ? `${r.sickDays} pv` : '–'}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </Card>
     {/if}
 
     <Card pad={false}>
@@ -382,6 +421,8 @@
   .tiles :global(.card) { display: flex; flex-direction: column; gap: 2px; }
   .big { font-size: 1.25rem; display: flex; align-items: center; gap: 6px; }
   h3 { margin: 0 0 8px; font-size: 0.95rem; }
+  .sechead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .sechead .section-title { margin: 0; }
   .charthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 6px; }
   .charthead h3 { margin: 0; }
   .chartctl { display: flex; flex-wrap: wrap; gap: 6px; }

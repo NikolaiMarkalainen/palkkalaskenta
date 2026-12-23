@@ -3,6 +3,7 @@
 
 import type { Check, CheckStatus, Comparison } from './compare'
 import type { LineKind, ParsedPayslip } from './import/payslip'
+import { periodOf } from './periods'
 
 export interface StatInput {
   slip: ParsedPayslip
@@ -202,15 +203,51 @@ export interface WorkDayStats {
 }
 
 /** Työpäivät vs kaikki päivät vuorojen kattamalla ajalla. Koulutus (K) on työtä, muu poissaolo ei. */
-export function workDayStats(shifts: { date: string; start?: string; end?: string; absence?: string }[], year?: string): WorkDayStats | undefined {
+type DayShift = { date: string; start?: string; end?: string; absence?: string }
+
+export function workDayStats(shifts: DayShift[], year?: string): WorkDayStats | undefined {
   const inYear = shifts.filter((s) => !year || s.date.startsWith(year))
   if (!inYear.length) return undefined
+  const sorted = inYear.map((s) => s.date).sort()
+  return workDaysIn(inYear, sorted[0], sorted.at(-1)!)
+}
+
+/**
+ * Työpäivät kuukausittain tai palkanmaksujaksoittain (uusin ensin). Ikkunat rajataan vuorojen kattamalle ajalle,
+ * ettei tuomattomia päiviä lasketa vapaiksi; rajattu ikkuna merkitään (clipped).
+ */
+export function workDaysBy(shifts: DayShift[], by: 'kuukausi' | 'jakso', rhythm: '2xkk' | '1xkk', year?: string): (WorkDayStats & { key: string; clipped: boolean })[] {
+  const inYear = shifts.filter((s) => !year || s.date.startsWith(year))
+  if (!inYear.length) return []
+  const sorted = inYear.map((s) => s.date).sort()
+  const first = sorted[0]
+  const last = sorted.at(-1)!
+  const windows = new Map<string, { start: string; end: string }>()
+  for (let d = first; d <= last; d = addDay(d)) {
+    const w = by === 'kuukausi' ? monthWindow(d) : periodOf(d, rhythm)
+    if (!windows.has(w.start)) windows.set(w.start, { start: w.start, end: w.end })
+  }
+  return [...windows.values()]
+    .map((w) => {
+      const from = w.start < first ? first : w.start
+      const to = w.end > last ? last : w.end
+      return { key: w.start, clipped: from !== w.start || to !== w.end, ...workDaysIn(inYear.filter((s) => s.date >= from && s.date <= to), from, to) }
+    })
+    .reverse()
+}
+
+const addDay = (d: string) => new Date(Date.parse(d + 'T12:00:00Z') + 86400000).toISOString().slice(0, 10)
+function monthWindow(d: string) {
+  const y = Number(d.slice(0, 4))
+  const m = Number(d.slice(5, 7))
+  return { start: `${d.slice(0, 7)}-01`, end: `${d.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` }
+}
+
+/** Työpäivätilastot ikkunalle from–to (kaikki ikkunan päivät lasketaan) */
+function workDaysIn(inYear: DayShift[], from: string, to: string): WorkDayStats {
   const isWork = (s: { absence?: string }) => !s.absence || /^K$/i.test(s.absence)
   const work = new Set(inYear.filter(isWork).map((s) => s.date))
   const absent = new Set(inYear.filter((s) => !isWork(s) && !work.has(s.date)).map((s) => s.date))
-  const sorted = inYear.map((s) => s.date).sort()
-  const from = sorted[0]
-  const to = sorted.at(-1)!
   const day = (d: string) => Date.parse(d + 'T12:00:00Z') / 86400000
   const days = Math.round(day(to) - day(from)) + 1
   let streak = 0, longestStreak = 0, gap = 0, longestBreak = 0
