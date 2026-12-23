@@ -19,6 +19,7 @@
   let by = $state<'maksu' | 'kuukausi'>('maksu')
   let year = $state<string>('kaikki')
   let metric = $state<'brutto' | 'netto'>('netto')
+  let chartKind = $state<'bar' | 'line'>('bar')
 
   const years = $derived([...new Set(($slips ?? []).map((s) => s.payDate.slice(0, 4)))].sort().reverse())
   const inYear = $derived(($slips ?? []).filter((s) => year === 'kaikki' || s.payDate.startsWith(year)))
@@ -119,10 +120,15 @@
             <button role="tab" aria-selected={by === 'maksu'} class={{ on: by === 'maksu' }} onclick={() => (by = 'maksu')}>Maksu</button>
             <button role="tab" aria-selected={by === 'kuukausi'} class={{ on: by === 'kuukausi' }} onclick={() => (by = 'kuukausi')}>Kuukausi</button>
           </div>
+          <div class="seg small-seg" role="tablist" aria-label="Kaaviotyyppi">
+            <button role="tab" aria-selected={chartKind === 'bar'} class={{ on: chartKind === 'bar' }} onclick={() => (chartKind = 'bar')}>Pylväs</button>
+            <button role="tab" aria-selected={chartKind === 'line'} class={{ on: chartKind === 'line' }} onclick={() => (chartKind = 'line')}>Viiva</button>
+          </div>
         </div>
       </div>
       <BarChart
         ariaLabel={metric === 'netto' ? 'Nettopalkka' : 'Bruttopalkka'}
+        kind={chartKind}
         format={eur0}
         items={chrono.map((r) => ({
           key: r.key,

@@ -2,13 +2,21 @@
   // Yksisarjainen pylväskaavio (vanhin vasemmalla). Ohuet pylväät, 4px pyöristys yläpäässä, perusviivaan ankkuroitu.
   // Hover/napautus näyttää arvon; tila (poikkeama/tarkistettavaa) merkitään kuvakkeella pylvään alle, ei pelkällä värillä.
   type Item = { key: string; label: string; value: number; tip?: string; status?: 'err' | 'warn' }
-  let { items, format, height = 150, ariaLabel }: { items: Item[]; format: (v: number) => string; height?: number; ariaLabel: string } = $props()
+  // kind 'line': 2 px viiva, ≥ 8 px pisteet, aktiivisella pystyapuviiva
+  let {
+    items,
+    format,
+    height = 150,
+    ariaLabel,
+    kind = 'bar',
+  }: { items: Item[]; format: (v: number) => string; height?: number; ariaLabel: string; kind?: 'bar' | 'line' } = $props()
 
   let width = $state(320)
   let active = $state<string | null>(null)
   let tipW = $state(160)
 
   const PAD_L = 44
+  const TIP_PAD = 6
   const PAD_B = 34
   const PAD_T = 8
   const max = $derived(Math.max(0, ...items.map((i) => i.value)))
@@ -32,6 +40,14 @@
   const activeX = $derived(activeItem ? PAD_L + items.indexOf(activeItem) * slot + slot / 2 : 0)
 
   const xOf = (i: number) => PAD_L + i * slot + (slot - barW) / 2
+  // Tooltip pisteen/pylvään viereen (oikealla puoliskolla vasemmalle), ettei se peitä aktiivista arvoa
+  const tipLeft = $derived.by(() => {
+    const gap = barW / 2 + 8
+    const want = activeX > width / 2 ? activeX - gap - tipW : activeX + gap
+    return Math.min(Math.max(want, TIP_PAD), Math.max(TIP_PAD, width - tipW - TIP_PAD))
+  })
+  const cx = (i: number) => PAD_L + i * slot + slot / 2
+  const linePath = $derived(items.map((it, i) => `${i ? 'L' : 'M'}${cx(i)},${y(it.value)}`).join(' '))
 
   function bar(x: number, w: number, v: number) {
     const yt = y(v)
@@ -49,8 +65,18 @@
       <line class="grid" x1={PAD_L} x2={width - 4} y1={y(t)} y2={y(t)} />
       <text class="axis" x={PAD_L - 6} y={y(t) + 4} text-anchor="end">{format(t)}</text>
     {/each}
+    {#if kind === 'line'}
+      {#if activeItem}
+        <line class="cross" x1={activeX} x2={activeX} y1={PAD_T} y2={PAD_T + plotH} />
+      {/if}
+      <path class="line" d={linePath} />
+    {/if}
     {#each items as it, i (it.key)}
-      <path class={['bar', { dim: active && active !== it.key }]} d={bar(xOf(i), barW, it.value)} />
+      {#if kind === 'line'}
+        <circle class={['dot', { on: active === it.key }]} cx={cx(i)} cy={y(it.value)} r={active === it.key ? 5.5 : 4} />
+      {:else}
+        <path class={['bar', { dim: active && active !== it.key }]} d={bar(xOf(i), barW, it.value)} />
+      {/if}
       {#if it.status}
         <text class={['st', it.status]} x={xOf(i) + barW / 2} y={PAD_T + plotH + 12} text-anchor="middle">{it.status === 'err' ? '✕' : '!'}</text>
       {/if}
@@ -78,9 +104,12 @@
     <line class="base" x1={PAD_L} x2={width - 4} y1={PAD_T + plotH} y2={PAD_T + plotH} />
   </svg>
   {#if activeItem}
-    <div class="tip" bind:clientWidth={tipW} style="left: {Math.min(Math.max(activeX - tipW / 2, 0), Math.max(0, width - tipW))}px">
+    <!-- Kaavion sisällä yläreunassa aktiivisen arvon vieressä, 6 px marginaalit; rivit " · " -erottimen kohdalta -->
+    <div class="tip" bind:offsetWidth={tipW} style="left: {tipLeft}px; max-width: {Math.max(120, width - 2 * TIP_PAD)}px">
       <strong>{format(activeItem.value)}</strong>
-      <span>{activeItem.tip ?? activeItem.label}</span>
+      {#each (activeItem.tip ?? activeItem.label).split(' · ') as line, i (i)}
+        <span>{line}</span>
+      {/each}
     </div>
   {/if}
 </div>
@@ -94,13 +123,18 @@
   .bar { fill: var(--brand-2); transition: opacity 0.15s; }
   :global(:root[data-theme='dark']) .bar { fill: #7ea6d8; }
   .bar.dim { opacity: 0.35; }
+  .line { fill: none; stroke: var(--brand-2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  :global(:root[data-theme='dark']) .line { stroke: #7ea6d8; }
+  .dot { fill: var(--brand-2); stroke: var(--surface); stroke-width: 2; }
+  :global(:root[data-theme='dark']) .dot { fill: #7ea6d8; }
+  .cross { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 3; }
   .st { font-size: 10px; font-weight: 700; }
   .st.err { fill: var(--err); }
   .st.warn { fill: var(--warn); }
   .hit { fill: transparent; cursor: pointer; outline: none; }
   .tip {
-    position: absolute; top: -4px; transform: translateY(-100%); max-width: min(100%, 300px);
-    display: flex; flex-direction: column; gap: 1px; padding: 6px 9px;
+    position: absolute; top: 2px; width: max-content; min-width: 140px;
+    display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; line-height: 1.35; overflow-wrap: anywhere;
     background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-sm);
     box-shadow: var(--shadow); font-size: 0.78rem; pointer-events: none; z-index: 2;
   }
