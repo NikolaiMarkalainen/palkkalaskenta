@@ -12,10 +12,10 @@
 </script>
 
 <header>
-  <div class="brand">
+  <a class="brand" href="#/yhteenveto" aria-label="Palkkatarkistin, etusivulle">
     <img src="./icon.svg" alt="" width="28" height="28" />
     <span>Palkkatarkistin</span>
-  </div>
+  </a>
   <span class="tes">Vartiointialan TES 2025–2028</span>
 </header>
 
@@ -52,7 +52,8 @@
     color: #fff;
   }
   :global(:root[data-theme='dark']) header { background: var(--surface); color: var(--ink); border-bottom: 1px solid var(--line); }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: 0.01em; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: 0.01em; color: inherit; text-decoration: none; border-radius: 8px; }
+  .brand:hover span { text-decoration: underline; text-underline-offset: 3px; }
   .brand img { border-radius: 7px; }
   .tes { font-size: 0.75rem; opacity: 0.75; text-align: right; }
 
