@@ -1,4 +1,7 @@
 :root {
+  /* Kaavioiden sarjavärit (validoitu: CVD ΔE ≥ 26, normaali ≥ 33) */
+  --series-1: #257de0;
+  --series-2: #f47230;
   --paper: #f4f1ea;
   --surface: #ffffff;
   --surface-2: #faf8f4;
@@ -42,6 +45,8 @@
 
 /* Tumma teema: data-theme asetetaan valinnan (vaalea / tumma / laitteen mukaan) perusteella, ks. lib/theme.ts */
 :root[data-theme='dark'] {
+  --series-1: #338ced;
+  --series-2: #e76624;
     color-scheme: dark;
     --paper: #12171d;
     --surface: #1b222b;

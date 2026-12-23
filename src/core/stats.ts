@@ -19,6 +19,10 @@ export interface StatRow {
   withheld: number
   /** TyEL + TVM */
   insurance: number
+  /** Työeläkemaksu (TyEL) */
+  tyel: number
+  /** Työttömyysvakuutusmaksu */
+  tvm: number
   /** Tehdyt tunnit laskelmalta (tuntipalkka, koulutus ja ylityön perusosa) */
   hours: number
   overtimeHours: number
@@ -78,6 +82,8 @@ export function statRow({ slip, comparison }: StatInput): StatRow {
     net: r2(slip.net),
     withheld: r2(Math.abs(sum((k) => k === 'ennakko', 'total'))),
     insurance: r2(Math.abs(sum((k) => k === 'tyel' || k === 'tvm', 'total'))),
+    tyel: r2(Math.abs(sum((k) => k === 'tyel', 'total'))),
+    tvm: r2(Math.abs(sum((k) => k === 'tvm', 'total'))),
     hours: r4(hours),
     overtimeHours: r4(overtimeHours),
     overtimePay: r2(sum((k) => OT_KINDS.has(k), 'total')),
@@ -106,6 +112,8 @@ export function mergeRows(key: string, rows: StatRow[]): StatRow {
     net: r2(s('net')),
     withheld: r2(s('withheld')),
     insurance: r2(s('insurance')),
+    tyel: r2(s('tyel')),
+    tvm: r2(s('tvm')),
     hours,
     overtimeHours: r4(s('overtimeHours')),
     overtimePay: r2(s('overtimePay')),
@@ -166,4 +174,70 @@ function genericLabel(c: Check): string {
 /** Koko joukon tunnusluvut */
 export function totals(rows: StatRow[]): StatRow {
   return mergeRows('yht', rows)
+}
+
+export interface WorkDayStats {
+  from: string
+  to: string
+  /** Kalenteripäiviä ensimmäisestä viimeiseen vuoroon */
+  days: number
+  /** Päiviä, joina alkoi työvuoro (poissaolot ja koulutus erikseen) */
+  worked: number
+  absent: number
+  /** Pisin putki peräkkäisiä työpäiviä ja pisin vapaa (päivät) */
+  longestStreak: number
+  longestBreak: number
+  /** Pisimmän vapaan ensimmäinen ja viimeinen päivä */
+  breakFrom?: string
+  breakTo?: string
+  /** Sairauspäivät (S) */
+  sickDays: number
+  /** Pisin työvuoro (h) ja sen päivä */
+  longestShift?: { hours: number; date: string }
+}
+
+/** Työpäivät vs kaikki päivät vuorojen kattamalla ajalla. Koulutus (K) on työtä, muu poissaolo ei. */
+export function workDayStats(shifts: { date: string; start?: string; end?: string; absence?: string }[], year?: string): WorkDayStats | undefined {
+  const inYear = shifts.filter((s) => !year || s.date.startsWith(year))
+  if (!inYear.length) return undefined
+  const isWork = (s: { absence?: string }) => !s.absence || /^K$/i.test(s.absence)
+  const work = new Set(inYear.filter(isWork).map((s) => s.date))
+  const absent = new Set(inYear.filter((s) => !isWork(s) && !work.has(s.date)).map((s) => s.date))
+  const sorted = inYear.map((s) => s.date).sort()
+  const from = sorted[0]
+  const to = sorted.at(-1)!
+  const day = (d: string) => Date.parse(d + 'T12:00:00Z') / 86400000
+  const days = Math.round(day(to) - day(from)) + 1
+  let streak = 0, longestStreak = 0, gap = 0, longestBreak = 0
+  let breakTo: string | undefined
+  for (let i = 0; i < days; i++) {
+    const d = new Date((day(from) + i) * 86400000).toISOString().slice(0, 10)
+    if (work.has(d)) {
+      streak++
+      gap = 0
+    } else {
+      gap++
+      streak = 0
+    }
+    longestStreak = Math.max(longestStreak, streak)
+    if (gap > longestBreak) {
+      longestBreak = gap
+      breakTo = d
+    }
+  }
+  const breakFrom = breakTo ? new Date((day(breakTo) - longestBreak + 1) * 86400000).toISOString().slice(0, 10) : undefined
+  const sickDays = new Set(inYear.filter((s) => s.absence === 'S').map((s) => s.date)).size
+  // Vuoron pituus kellonajoista (yön yli: loppu seuraavana päivänä)
+  const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+  let longestShift: WorkDayStats['longestShift']
+  for (const s of inYear) {
+    if (!isWork(s) || !s.start || !s.end) continue
+    let m = mins(s.end) - mins(s.start)
+    if (m <= 0) m += 24 * 60
+    if (!longestShift || m / 60 > longestShift.hours) longestShift = { hours: Math.round((m / 60) * 10000) / 10000, date: s.date }
+  }
+  return {
+    from, to, days, worked: work.size, absent: absent.size, longestStreak, longestBreak,
+    ...(breakFrom ? { breakFrom, breakTo } : {}), sickDays, ...(longestShift ? { longestShift } : {}),
+  }
 }

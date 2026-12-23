@@ -1,9 +1,10 @@
 <script lang="ts">
   // Tilastot tuoduista laskelmista: maksuittain tai kuukausittain. Rahat laskelmalta, poikkeamat tarkistuksesta.
-  import BarChart from '../components/BarChart.svelte'
+  import Chart from '../components/Chart.svelte'
+  import { overtimeByPeriod } from '../core/overtimeStats'
   import Card from '../components/Card.svelte'
   import { checkPay } from '../core/check'
-  import { issueSummary, statRows, totals, type StatRow } from '../core/stats'
+  import { issueSummary, statRows, totals, workDayStats, type StatRow } from '../core/stats'
   import { baseHourly } from '../core/expected'
   import { ktaByQuarter } from '../core/kta'
   import { predictPayslip } from '../core/forecast'
@@ -32,6 +33,28 @@
       comparison: $allShifts ? checkPay(s.payDate, app.profile, $allShifts, s.parsed, undefined, parsedAll).comparison : undefined,
     })),
   )
+  let otKind = $state<'bar' | 'line'>('bar')
+  // Ylityö 3 vk jaksoittain: tehty vuoroista vs maksettu laskelmilta (vuosisuodatus jakson päättymisen mukaan)
+  const otAll = $derived($allShifts ? overtimeByPeriod(parsedAll, $allShifts, app.profile) : [])
+  const otRows = $derived.by(() => {
+    const ps = otAll.filter((p) => year === 'kaikki' || p.end.startsWith(year))
+    // Keskeneräisen jakson tähänastista ylityötä ei piirretä
+    const w = (p: (typeof ps)[number]) => (p.partial ? undefined : p.worked)
+    if (by === 'maksu') return ps.map((p) => ({ key: p.start, periods: [p], worked: w(p), paid: p.paid }))
+    const m = new Map<string, { key: string; periods: typeof ps; worked?: number; paid?: number }>()
+    for (const p of ps) {
+      const k = p.end.slice(0, 7)
+      const r = m.get(k) ?? { key: k, periods: [] }
+      r.periods.push(p)
+      if (w(p) !== undefined) r.worked = (r.worked ?? 0) + w(p)!
+      if (p.paid !== undefined) r.paid = (r.paid ?? 0) + p.paid
+      m.set(k, r)
+    }
+    return [...m.values()]
+  })
+  const otWorkedSum = $derived(otRows.reduce((a, r) => a + (r.worked ?? 0), 0))
+  const hasOt = (p: { worked?: number; paid?: number }) => (p.worked ?? 0) > 0 || (p.paid ?? 0) > 0
+  const wd = $derived($allShifts ? workDayStats($allShifts, year === 'kaikki' ? undefined : year) : undefined)
   const rows = $derived(statRows(items, by))
   const sum = $derived(totals(rows))
   const issues = $derived(issueSummary(items))
@@ -50,6 +73,7 @@
   const long = (r: StatRow) =>
     by === 'maksu' ? `Maksu ${Number(r.key.slice(8, 10))}.${Number(r.key.slice(5, 7))}.${r.key.slice(0, 4)}` : `${MONTHS[Number(r.key.slice(5, 7)) - 1]}kuu ${r.key.slice(0, 4)} (${r.payDates.length} maksua)`
   const status = (r: StatRow): 'err' | 'warn' | undefined => (r.err ? 'err' : r.warn ? 'warn' : undefined)
+  const pct = (v: number) => `${Math.round(v * 1000) / 10} %`.replace('.', ',')
   const eur0 = (v: number) => `${Math.round(v).toLocaleString('fi-FI')} €`
   const h0 = (v: number) => `${Math.round(v * 10) / 10} h`.replace('.', ',')
 
@@ -58,16 +82,6 @@
     if (!s) return
     ui.payslipId = s.id
     go('tarkistus')
-  }
-  // Maksu → 3 vk ylityöjaksot, jotka sillä maksetaan, ja TES § 36 -määräpäivä
-  const otPeriods = (payDate: string) => {
-    const o = payScheduleFor(payDate, app.profile).overtime
-    return o.rule === '3vk' ? o.periods.map((p) => ({ ...p, due: tesDueDate(p.end, app.profile.payRhythm) })) : []
-  }
-  const otTip = (r: StatRow) => {
-    const ps = by === 'maksu' ? otPeriods(r.key) : []
-    const per = ps.map((p) => `jakso ${dmy(p.start)}–${dmy(p.end)}${p.due !== r.key ? ` (TES: viimeistään ${dmy(p.due)})` : ''}`).join(', ')
-    return `${long(r)} · ${money(r.overtimePay)}${per ? ` · ${per}` : ''}`
   }
   const dmy = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}.`
 </script>
@@ -93,7 +107,12 @@
 
     <div class="tiles">
       <Card><span class="subtle">Brutto</span><strong class="num big">{money(sum.gross)}</strong><span class="subtle">{sum.payDates.length} maksua</span></Card>
-      <Card><span class="subtle">Netto</span><strong class="num big">{money(sum.net)}</strong><span class="subtle">pidätys {money(sum.withheld)}</span></Card>
+      <Card><span class="subtle">Netto</span><strong class="num big">{money(sum.net)}</strong><span class="subtle">{sum.gross ? pct(sum.net / sum.gross) : ''} bruttosta</span></Card>
+      <Card><span class="subtle">Ennakonpidätys</span><strong class="num big">{money(sum.withheld)}</strong><span class="subtle">{sum.gross ? pct(sum.withheld / sum.gross) : ''} bruttosta</span></Card>
+      <Card>
+        <span class="subtle">Eläke- ja työttömyysmaksut</span><strong class="num big">{money(sum.insurance)}</strong>
+        <span class="subtle">TyEL {money(sum.tyel)} · TVM {money(sum.tvm)}</span>
+      </Card>
       <Card><span class="subtle">Tunnit</span><strong class="num big">{hm(sum.hours)} h</strong><span class="subtle">{sum.perHour ? `brutto keskim. ${money(sum.perHour)}/h` : ''}</span></Card>
       <Card><span class="subtle">Ylityö</span><strong class="num big">{hm(sum.overtimeHours)} h</strong><span class="subtle">{money(sum.overtimePay)}</span></Card>
       <Card tone={sum.err ? 'err' : undefined}>
@@ -126,14 +145,14 @@
           </div>
         </div>
       </div>
-      <BarChart
+      <Chart
         ariaLabel={metric === 'netto' ? 'Nettopalkka' : 'Bruttopalkka'}
         kind={chartKind}
         format={eur0}
         items={chrono.map((r) => ({
           key: r.key,
           label: short(r),
-          value: metric === 'netto' ? r.net : r.gross,
+          values: [metric === 'netto' ? r.net : r.gross],
           status: status(r),
           tip: `${long(r)} · netto ${money(r.net)} · brutto ${money(r.gross)}${r.err ? ` · ${r.err} poikkeamaa` : ''}`,
         }))}
@@ -146,32 +165,84 @@
     </Card>
 
     <Card>
-      <h3>Ylityötunnit {by === 'maksu' ? 'maksuittain' : 'kuukausittain'}</h3>
-      <BarChart
-        ariaLabel="Ylityötunnit"
-        format={h0}
-        height={120}
-        items={chrono.map((r) => ({ key: r.key, label: short(r), value: r.overtimeHours, tip: otTip(r) }))}
-      />
-      <p class="subtle legend">
-        Pylväs on maksupäivän kohdalla: ylityö lasketaan 3 viikon jaksoittain (yli {app.profile.overtimeLimit || 120} h) ja maksetaan jakson jälkeen,
-        ei samassa erässä kuin itse työ.
-      </p>
-      {#if by === 'maksu'}
+      <div class="charthead">
+        <h3>Ylityö {by === 'maksu' ? '3 vk jaksoittain' : 'kuukausittain (jakson päättymiskuu)'}</h3>
+        <div class="chartctl">
+          <div class="seg small-seg" role="tablist" aria-label="Ylityökaavion ryhmittely">
+            <button role="tab" aria-selected={by === 'maksu'} class={{ on: by === 'maksu' }} onclick={() => (by = 'maksu')}>Jakso</button>
+            <button role="tab" aria-selected={by === 'kuukausi'} class={{ on: by === 'kuukausi' }} onclick={() => (by = 'kuukausi')}>Kuukausi</button>
+          </div>
+          <div class="seg small-seg" role="tablist" aria-label="Ylityökaavion tyyppi">
+            <button role="tab" aria-selected={otKind === 'bar'} class={{ on: otKind === 'bar' }} onclick={() => (otKind = 'bar')}>Pylväs</button>
+            <button role="tab" aria-selected={otKind === 'line'} class={{ on: otKind === 'line' }} onclick={() => (otKind = 'line')}>Viiva</button>
+          </div>
+        </div>
+      </div>
+      {#if otRows.length}
+        <Chart
+          ariaLabel="Tehdyt ylityötunnit"
+          kind={otKind}
+          format={h0}
+          height={150}
+          items={otRows.map((r) => ({
+            key: r.key,
+            label: by === 'maksu' ? dmy(r.key) : MONTHS[Number(r.key.slice(5, 7)) - 1].slice(0, 3),
+            values: [r.worked],
+            status: r.periods.some((p) => p.paid !== undefined && p.payDate > p.due && (p.paid ?? 0) > 0) ? 'warn' : undefined,
+            tip: r.periods
+              .map((p) => `Jakso ${dmy(p.start)}–${dmy(p.end)} · ${p.paid !== undefined ? 'maksettu' : 'maksetaan'} ${dmy(p.payDate)}${p.payDate > p.due ? ` (TES: viimeistään ${dmy(p.due)})` : ''}`)
+              .join(' · '),
+          }))}
+        />
+        <p class="subtle legend">
+          Vuoroista laskettu ylityö (yli {app.profile.overtimeLimit || 120} h / 3 vk) sillä jaksolla, jolla työ tehtiin. Yhteensä {hm(otWorkedSum)} h.
+          Keskeneräistä jaksoa ei piirretä.
+        </p>
         <ul class="otmap">
-          {#each chrono as r (r.key)}
-            {#each otPeriods(r.key) as p, i (p.start)}
-              <li>
-                <span>Jakso {dmy(p.start)}–{dmy(p.end)}</span>
-                <span class="subtle">→ maksettu {dmy(r.key)}</span>
-                <strong class="num">{i > 0 ? '' : r.overtimeHours ? `${hm(r.overtimeHours)} h` : 'ei ylityötä'}</strong>
-                {#if p.due !== r.key}<span class="pill warn"><span aria-hidden="true">!</span> TES § 36: viimeistään {dmy(p.due)}</span>{/if}
-              </li>
-            {/each}
+          {#each [...otAll].filter((p) => year === 'kaikki' || p.end.startsWith(year)).reverse() as p (p.start)}
+            <li>
+              <span>Jakso {dmy(p.start)}–{dmy(p.end)}</span>
+              <span class="subtle">→ {p.paid !== undefined ? 'maksettu' : 'maksetaan'} {dmy(p.payDate)}</span>
+              <strong class="num">
+                {#if p.partial}kesken · tähän asti {hm(p.worked ?? 0)} h{:else}{p.worked !== undefined ? `${hm(p.worked)} h` : '–'}{/if}
+              </strong>
+              {#if p.worked !== undefined && p.paid !== undefined && Math.abs(p.worked - p.paid) > 0.02}
+                <span class="pill err"><span aria-hidden="true">✕</span> laskelmalla {hm(p.paid)} h</span>
+              {/if}
+              {#if p.payDate > p.due && hasOt(p)}<span class="pill warn"><span aria-hidden="true">!</span> TES § 36: viimeistään {dmy(p.due)}</span>{/if}
+            </li>
           {/each}
         </ul>
+      {:else}
+        <p class="subtle">Ei 3 viikon ylityöjaksoja (tuo vuorotulosteita ja laskelmia).</p>
       {/if}
     </Card>
+
+    {#if wd}
+      <h2 class="section-title">Työpäivät</h2>
+      <div class="tiles">
+        <Card>
+          <span class="subtle">Työpäiviä</span>
+          <strong class="num big">{wd.worked} / {wd.days} pv</strong>
+          <span class="subtle">{pct(wd.worked / wd.days)} päivistä · {dmy(wd.from)}{wd.from.slice(0, 4)}–{dmy(wd.to)}{wd.to.slice(0, 4)} · pisin putki {wd.longestStreak} pv</span>
+        </Card>
+        <Card>
+          <span class="subtle">Pisin vapaa</span>
+          <strong class="num big">{wd.longestBreak} pv</strong>
+          <span class="subtle">{wd.breakFrom && wd.breakTo ? `${dmy(wd.breakFrom)}–${dmy(wd.breakTo)}${wd.breakTo.slice(0, 4)}` : ''}</span>
+        </Card>
+        <Card>
+          <span class="subtle">Pisin vuoro</span>
+          <strong class="num big">{wd.longestShift ? `${hm(wd.longestShift.hours)} h` : '–'}</strong>
+          <span class="subtle">{wd.longestShift ? `${dmy(wd.longestShift.date)}${wd.longestShift.date.slice(0, 4)}` : ''}</span>
+        </Card>
+        <Card>
+          <span class="subtle">Sairauspäivät</span>
+          <strong class="num big">{wd.sickDays} pv</strong>
+          <span class="subtle">{sum.sickPay ? `sairausajan palkka ${money(sum.sickPay)}` : 'vuorotulosteiden S-merkinnät'}</span>
+        </Card>
+      </div>
+    {/if}
 
     <Card pad={false}>
       <div class="tablewrap">

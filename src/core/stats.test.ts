@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Check, Comparison } from './compare'
 import type { LineKind, ParsedPayslip } from './import/payslip'
-import { issueSummary, missingAmount, statRow, statRows, totals } from './stats'
+import { issueSummary, missingAmount, statRow, statRows, totals, workDayStats } from './stats'
 
 const line = (kind: LineKind, qty: number | undefined, total: number) => ({ code: '', label: kind, kind, qty, total })
 const slip = (payDate: string, extra: ReturnType<typeof line>[] = []): ParsedPayslip =>
@@ -78,5 +78,28 @@ describe('poikkeamat koottuna', () => {
   it('missingAmount: ok ja tieto = 0', () => {
     expect(missingAmount(check('x', 'ok', { diff: -5 }))).toBe(0)
     expect(missingAmount(check('x', 'warn', { diff: 3 }))).toBe(0)
+  })
+})
+
+describe('työpäivät', () => {
+  it('työpäivät / kaikki päivät, putket; sairaus ei ole työpäivä, koulutus on', () => {
+    const s = [
+      { date: '2027-03-01' }, { date: '2027-03-02' }, { date: '2027-03-03', absence: 'K' },
+      { date: '2027-03-06' }, { date: '2027-03-07', absence: 'S' }, { date: '2027-03-10' },
+    ]
+    expect(workDayStats(s)).toEqual({
+      from: '2027-03-01', to: '2027-03-10', days: 10, worked: 5, absent: 1, longestStreak: 3, longestBreak: 3,
+      breakFrom: '2027-03-07', breakTo: '2027-03-09', sickDays: 1,
+    })
+    expect(workDayStats(s, '2026')).toBeUndefined()
+  })
+  it('pisin vuoro (myös yön yli), sairausvuoro ei ole vuoro', () => {
+    const s = [
+      { date: '2027-03-01', start: '08:00', end: '16:00' },
+      { date: '2027-03-02', start: '18:00', end: '06:15' },
+      { date: '2027-03-03', start: '00:00', end: '23:59', absence: 'S' },
+    ]
+    expect(workDayStats(s)!.longestShift).toEqual({ hours: 12.25, date: '2027-03-02' })
+    expect(workDayStats(s)!.sickDays).toBe(1)
   })
 })
