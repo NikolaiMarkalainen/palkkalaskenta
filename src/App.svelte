@@ -1,13 +1,14 @@
 <script lang="ts">
   import BottomNav from './components/BottomNav.svelte'
-  import { router, routes } from './lib/router.svelte'
+  import { allRoutes, router } from './lib/router.svelte'
   import Yhteenveto from './screens/Yhteenveto.svelte'
   import Vuorot from './screens/Vuorot.svelte'
   import Laskelmat from './screens/Laskelmat.svelte'
   import Tarkistus from './screens/Tarkistus.svelte'
   import Asetukset from './screens/Asetukset.svelte'
+  import Tilastot from './screens/Tilastot.svelte'
 
-  const title = $derived(routes.find((r) => r.id === router.route)?.label ?? '')
+  const title = $derived(allRoutes.find((r) => r.id === router.route)?.label ?? '')
 </script>
 
 <header>
@@ -28,6 +29,8 @@
     <Laskelmat />
   {:else if router.route === 'tarkistus'}
     <Tarkistus />
+  {:else if router.route === 'tilastot'}
+    <Tilastot />
   {:else}
     <Asetukset />
   {/if}

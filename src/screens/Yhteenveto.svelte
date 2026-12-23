@@ -57,6 +57,14 @@
     </div>
   </Card>
 
+  {#if ($slips?.length ?? 0) > 0}
+    <button class="statlink" onclick={() => go('tilastot')}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V8" /></svg>
+      <span><strong>Tilastot</strong><span class="subtle">Palkka maksuittain tai kuukausittain, ylityö, poikkeamat</span></span>
+      <span aria-hidden="true">›</span>
+    </button>
+  {/if}
+
   {#if latest?.r.comparison && cLatest}
     <Card tone={tone(cLatest.counts.err ? 'err' : cLatest.counts.warn ? 'warn' : 'ok')}>
       <div class="spread">
@@ -210,4 +218,12 @@
   .list button > div { display: flex; flex-direction: column; gap: 2px; }
   .list .right { align-items: flex-end; }
   .privacy { text-align: center; padding: 8px 12px; }
+  .statlink {
+    display: grid; grid-template-columns: 24px 1fr auto; gap: 12px; align-items: center; width: 100%; text-align: left;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink);
+    font: inherit; cursor: pointer; box-shadow: var(--shadow);
+  }
+  .statlink svg { width: 22px; height: 22px; fill: none; stroke: var(--brand-2); stroke-width: 2.4; stroke-linecap: round; }
+  .statlink > span:nth-child(2) { display: flex; flex-direction: column; gap: 2px; }
+  .statlink .subtle { font-size: 0.8rem; }
 </style>
