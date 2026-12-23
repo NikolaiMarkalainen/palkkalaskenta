@@ -48,6 +48,29 @@
 </script>
 
 <div class="stack">
+  <section class="local" aria-label="Tietojen tallennus">
+    <p>
+      🔒 <strong>Tiedot tallentuvat vain tämän selaimen muistiin tällä laitteella.</strong> Mitään ei lähetetä palvelimelle,
+      eikä tiedot siirry automaattisesti toiselle laitteelle.
+    </p>
+    <details>
+      <summary>Yhteinen tai vieras kone, laitteen vaihto ja puhelin</summary>
+      <p><strong>Yhteinen tai vieras tietokone</strong> (esim. työpaikan tai kirjaston kone): kun lopetat,</p>
+      <ol>
+        <li>vie varmuuskopio (<a href="#/asetukset">Asetukset</a> → Vie varmuuskopio) ja siirrä tiedosto omalle laitteellesi tai muistitikulle,</li>
+        <li>poista tiedot (Asetukset → Poista kaikki tiedot),</li>
+        <li>poista varmuuskopio myös koneen Lataukset-kansiosta: se sisältää palkka- ja vuorotietosi.</li>
+      </ol>
+      <p>Omalla laitteellasi: Asetukset → <strong>Tuo varmuuskopio</strong>, niin jatkat siitä, mihin jäit. Samalla tavalla tiedot siirtyvät koneelta puhelimeen tai uudelle laitteelle.</p>
+      <p>Yksityinen selausikkuna (incognito) poistaa kaikki tiedot, kun ikkuna suljetaan: vie varmuuskopio ennen sulkemista.</p>
+      <p>
+        <strong>Puhelimessa</strong> tiedot ovat selaimen tai Koti-valikkoon asennetun sovelluksen muistissa. Selaimen tietojen
+        tyhjentäminen tai sovelluksen poistaminen poistaa ne. iPhonessa Koti-valikkoon lisätyllä sovelluksella on omat tietonsa
+        erillään Safarista, ja Safari voi poistaa sivuston tiedot, jos sivua ei käytetä noin viikkoon: asenna sovellus Koti-valikkoon ja
+        ota välillä varmuuskopio. Puhelimessa varmuuskopio tallentuu Lataukset- tai Tiedostot-kansioon.
+      </p>
+    </details>
+  </section>
   <section class="about" aria-label="Tietoa sovelluksesta">
     <p>
       Palkkatarkistin on tehty ensisijaisesti <strong>Palmian järjestyksenvalvojille</strong>: tiedostojen tuonti tukee
@@ -190,29 +213,6 @@
     </Card>
   {/if}
 
-  <section class="local" aria-label="Tietojen tallennus">
-    <p>
-      🔒 <strong>Tiedot tallentuvat vain tämän selaimen muistiin tällä laitteella.</strong> Mitään ei lähetetä palvelimelle,
-      eikä tiedot siirry automaattisesti toiselle laitteelle.
-    </p>
-    <details>
-      <summary>Yhteinen tai vieras kone, laitteen vaihto ja puhelin</summary>
-      <p><strong>Yhteinen tai vieras tietokone</strong> (esim. työpaikan tai kirjaston kone): kun lopetat,</p>
-      <ol>
-        <li>vie varmuuskopio (<a href="#/asetukset">Asetukset</a> → Vie varmuuskopio) ja siirrä tiedosto omalle laitteellesi tai muistitikulle,</li>
-        <li>poista tiedot (Asetukset → Poista kaikki tiedot),</li>
-        <li>poista varmuuskopio myös koneen Lataukset-kansiosta: se sisältää palkka- ja vuorotietosi.</li>
-      </ol>
-      <p>Omalla laitteellasi: Asetukset → <strong>Tuo varmuuskopio</strong>, niin jatkat siitä, mihin jäit. Samalla tavalla tiedot siirtyvät koneelta puhelimeen tai uudelle laitteelle.</p>
-      <p>Yksityinen selausikkuna (incognito) poistaa kaikki tiedot, kun ikkuna suljetaan: vie varmuuskopio ennen sulkemista.</p>
-      <p>
-        <strong>Puhelimessa</strong> tiedot ovat selaimen tai Koti-valikkoon asennetun sovelluksen muistissa. Selaimen tietojen
-        tyhjentäminen tai sovelluksen poistaminen poistaa ne. iPhonessa Koti-valikkoon lisätyllä sovelluksella on omat tietonsa
-        erillään Safarista, ja Safari voi poistaa sivuston tiedot, jos sivua ei käytetä noin viikkoon: asenna sovellus Koti-valikkoon ja
-        ota välillä varmuuskopio. Puhelimessa varmuuskopio tallentuu Lataukset- tai Tiedostot-kansioon.
-      </p>
-    </details>
-  </section>
 </div>
 
 <style>
