@@ -106,3 +106,29 @@ describe('holidaysOfYear', async () => {
     expect(holidaysOfYear(2027).find((x) => x.name === 'Itsenäisyyspäivän aatto')?.erlaOnSunday).toBe(true)
   })
 })
+
+describe('TES § 30 -päivät 2026 ja tuntien jako', async () => {
+  const { holidaysOfYear } = await import('./holidays')
+  const { splitShift } = await import('./shiftHours')
+  it('2026: +100 % ja +50 % päivät TES:n luettelon mukaan', () => {
+    const pct = Object.fromEntries(holidaysOfYear(2026).map((h) => [h.date, h.erlaOnSunday ? 150 : h.type === 'erla' ? 50 : 100]))
+    expect(pct).toEqual({
+      '2026-01-01': 100, '2026-01-06': 100, '2026-04-03': 100, '2026-04-04': 50, '2026-04-05': 100, '2026-04-06': 100,
+      '2026-04-30': 50, '2026-05-14': 100, '2026-05-24': 100, '2026-06-19': 100, '2026-06-20': 100, '2026-10-31': 100,
+      '2026-12-05': 50, '2026-12-06': 100, '2026-12-24': 100, '2026-12-25': 100, '2026-12-26': 100, '2026-12-31': 50,
+    })
+  })
+  it('vappu (1.5.) ei ole § 30 -päivä; vapunaatto on', () => {
+    expect(holidaysOfYear(2026).some((h) => h.date === '2026-05-01')).toBe(false)
+  })
+  it('itsenäisyyspäivän aatto lauantaina 5.12.2026: erityislauantai +50 %, ei lauantailisää', () => {
+    const h = splitShift({ date: '2026-12-05', start: '08:00', end: '16:00' }).hours
+    expect(h).toMatchObject({ erla: 8 })
+    expect(h.la).toBeUndefined()
+    expect(h.su).toBeUndefined()
+  })
+  it('itsenäisyyspäivän aatto sunnuntaina 5.12.2027: sunnuntai (+100 %) ja erityislauantai (+50 %) = 150 %', () => {
+    const h = splitShift({ date: '2027-12-05', start: '08:00', end: '16:00' }).hours
+    expect(h).toMatchObject({ su: 8, erla: 8 })
+  })
+})

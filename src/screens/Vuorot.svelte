@@ -368,13 +368,13 @@
             <li class={{ past: h.date < today }}>
               <button onclick={() => selectDay(h.date)}>
                 <span class="num">{day(h.date)}{h.date.slice(0, 4) !== today.slice(0, 4) ? h.date.slice(0, 4) : ''}</span>
-                <span>{h.name}</span>
-                <span class={['pct', h.type]}>{h.erlaOnSunday ? '+150 %' : h.type === 'erla' ? '+50 %' : '+100 %'}</span>
+                <span>{h.name}{h.erlaOnSunday ? ' (sunnuntaina)' : ''}</span>
+                <span class={['pct', h.type]} title={h.erlaOnSunday ? 'Erityislauantai sattuu sunnuntaiksi: 100 % + 50 % (TES § 30 pöytäkirjamerkintä)' : undefined}>{h.erlaOnSunday ? '+150 %' : h.type === 'erla' ? '+50 %' : '+100 %'}</span>
               </button>
             </li>
           {/each}
         </ul>
-        <p class="subtle holnote">{year === 2025 ? 'TES alkoi 1.4.2025. ' : year === 2028 ? 'TES päättyy 31.3.2028. ' : ''}TES § 30: sunnuntai- ja pyhäpäivinä +100 %, erityislauantaina +50 %. Laskettu sovelluksessa, ei haeta verkosta.</p>
+        <p class="subtle holnote">{year === 2025 ? 'TES alkoi 1.4.2025. ' : year === 2028 ? 'TES päättyy 31.3.2028. ' : ''}TES § 30: sunnuntai- ja pyhäpäivinä +100 % (myös juhannus- ja jouluaatto, itsenäisyyspäivä), erityislauantaina +50 % (pääsiäislauantai, itsenäisyyspäivän aatto, vapunaatto, uudenvuodenaatto). Jos erityislauantai sattuu sunnuntaiksi, yhteensä +150 %. Laskettu sovelluksessa, ei haeta verkosta.</p>
       {/if}
     </Card>
   {/if}
