@@ -187,6 +187,9 @@ export interface WorkDayStats {
   /** Pisin putki peräkkäisiä työpäiviä ja pisin vapaa (päivät) */
   longestStreak: number
   longestBreak: number
+  /** Pisimmän työputken ensimmäinen ja viimeinen päivä */
+  streakFrom?: string
+  streakTo?: string
   /** Pisimmän vapaan ensimmäinen ja viimeinen päivä */
   breakFrom?: string
   breakTo?: string
@@ -212,6 +215,7 @@ export function workDayStats(shifts: { date: string; start?: string; end?: strin
   const days = Math.round(day(to) - day(from)) + 1
   let streak = 0, longestStreak = 0, gap = 0, longestBreak = 0
   let breakTo: string | undefined
+  let streakTo: string | undefined
   for (let i = 0; i < days; i++) {
     const d = new Date((day(from) + i) * 86400000).toISOString().slice(0, 10)
     if (work.has(d)) {
@@ -221,12 +225,16 @@ export function workDayStats(shifts: { date: string; start?: string; end?: strin
       gap++
       streak = 0
     }
-    longestStreak = Math.max(longestStreak, streak)
+    if (streak > longestStreak) {
+      longestStreak = streak
+      streakTo = d
+    }
     if (gap > longestBreak) {
       longestBreak = gap
       breakTo = d
     }
   }
+  const streakFrom = streakTo ? new Date((day(streakTo) - longestStreak + 1) * 86400000).toISOString().slice(0, 10) : undefined
   const breakFrom = breakTo ? new Date((day(breakTo) - longestBreak + 1) * 86400000).toISOString().slice(0, 10) : undefined
   const sickDates = [...new Set(inYear.filter((s) => s.absence === 'S').map((s) => s.date))].sort()
   const sickDays = sickDates.length
@@ -241,6 +249,7 @@ export function workDayStats(shifts: { date: string; start?: string; end?: strin
   }
   return {
     from, to, days, worked: work.size, absent: absent.size, longestStreak, longestBreak,
+    ...(streakFrom ? { streakFrom, streakTo } : {}),
     ...(breakFrom ? { breakFrom, breakTo } : {}), sickDays, sickDates, ...(longestShift ? { longestShift } : {}),
   }
 }

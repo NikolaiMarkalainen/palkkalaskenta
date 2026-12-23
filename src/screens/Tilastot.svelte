@@ -224,17 +224,17 @@
         <Card>
           <span class="subtle">Työpäiviä</span>
           <strong class="num big">{wd.worked} / {wd.days} pv</strong>
-          <span class="subtle">{pct(wd.worked / wd.days)} päivistä · {dmy(wd.from)}{wd.from.slice(0, 4)}–{dmy(wd.to)}{wd.to.slice(0, 4)} · pisin putki {wd.longestStreak} pv</span>
+          <span class="subtle">{pct(wd.worked / wd.days)} päivistä · {dmy(wd.from)}{wd.from.slice(0, 4)}–{dmy(wd.to)}{wd.to.slice(0, 4)}</span>
+        </Card>
+        <Card>
+          <span class="subtle">Pisin työputki</span>
+          <strong class="num big">{wd.longestStreak} pv</strong>
+          <span class="subtle">{wd.streakFrom && wd.streakTo ? `${dmy(wd.streakFrom)}–${dmy(wd.streakTo)}${wd.streakTo.slice(0, 4)} peräkkäin töissä` : ''}</span>
         </Card>
         <Card>
           <span class="subtle">Pisin vapaa</span>
           <strong class="num big">{wd.longestBreak} pv</strong>
           <span class="subtle">{wd.breakFrom && wd.breakTo ? `${dmy(wd.breakFrom)}–${dmy(wd.breakTo)}${wd.breakTo.slice(0, 4)}` : ''}</span>
-        </Card>
-        <Card>
-          <span class="subtle">Pisin vuoro</span>
-          <strong class="num big">{wd.longestShift ? `${hm(wd.longestShift.hours)} h` : '–'}</strong>
-          <span class="subtle">{wd.longestShift ? `${dmy(wd.longestShift.date)}${wd.longestShift.date.slice(0, 4)}` : ''}</span>
         </Card>
         <Card>
           <span class="subtle">Sairauspäivät</span>
