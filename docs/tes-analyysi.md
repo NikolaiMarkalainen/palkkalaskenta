@@ -188,3 +188,9 @@ vuosivapaa (§ 19) ja osa-aikaisen arkipyhäkorvaus (§ 20).
 - Työaikalisien 1.9.2026 korotus, kun lisien jakso on 16.8.–15.9.: koskeeko uusi hinta vasta 16.9. alkaen?
 - Ilta-/yölisän kertyminen sunnuntaina ja ylityötunneilla (§ 27 viimeinen kappale).
 - Paikalliset sopimukset (§ 51): KTA-laskentatapa, palkanmaksu kerran kuussa, työaikapankki.
+- Pitkä viikonloppu (§ 16, § 51): korvaus "50 %:lla korotettua tuntipalkkaa siltä osin, kuin pitkä viikonloppu ei toteudu".
+  Sovellus tulkitsee sen lisäksi maksettavaksi +50 %:ksi tehdyistä (jo tuntipalkalla maksetuista) tunneista pe 18 – ma 06.
+  Avoinna: (1) onko korvaus +50 % vai 150 %; (2) onko sairauspoissaolon tai muun poissaolon aikainen viikonloppu "toteutunut"
+  (sovellus: poissaolo ei ole työtä → vapaa; vuosiloma on TES:n mukaan vapaa viikonloppu); (3) työvuorolistaan pitkäksi
+  suunniteltu viikonloppu ratkaisee, mutta sitä ei näe tulosteesta → käytetään neljän viikon jakson viimeistä viikonloppua.
+  Laskenta alkaa ensimmäisestä tuodusta vapaasta viikonlopusta (aiempaa historiaa ei arvata).

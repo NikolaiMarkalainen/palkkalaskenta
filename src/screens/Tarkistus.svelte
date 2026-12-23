@@ -21,10 +21,11 @@
   // Vuorot koko tarvittavalta ajalta (lisät + ylityöviikot/-jaksot)
   const plan = $derived(checkPay(payDate, app.profile, []).schedule.needed)
   // Päivä ennen: edellisenä päivänä alkaneen vuoron keskiyön jälkeinen osa kuuluu jaksoon
-  const shiftsQ = $derived(shiftsBetween(addDays(plan.start, -1), plan.end))
+  // Pitkä viikonloppu (§ 16) tarvitsee edeltävät viikot: haetaan 6 viikkoa ennen
+  const shiftsQ = $derived(shiftsBetween(addDays(plan.start, -42), plan.end))
   // KTA ennusteeseen: uusin laskelma, jolla KTA on
   const latestKta = $derived($slips?.find((s) => s.parsed.kta)?.parsed.kta)
-  const result = $derived(checkPay(payDate, app.profile, $shiftsQ ?? [], slip?.parsed, latestKta))
+  const result = $derived(checkPay(payDate, app.profile, $shiftsQ ?? [], slip?.parsed, latestKta, ($slips ?? []).map((s) => s.parsed)))
   const cmp = $derived(result.comparison)
   const sch = $derived(result.schedule)
 

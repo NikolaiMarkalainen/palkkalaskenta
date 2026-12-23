@@ -238,6 +238,17 @@
       </label>
 
       <label class="toggle">
+        <input type="checkbox" checked={p.longWeekend !== false} onchange={(e) => (p.longWeekend = e.currentTarget.checked ? undefined : false)} />
+        <span>
+          <strong>Pitkä viikonloppu (TES § 16)</strong>
+          <span class="subtle">
+            Vähintään neljän viikon välein vapaa pe klo 18 – ma klo 06. Jos se jää toteutumatta, Tarkistus näyttää mahdollisena saatavana
+            korvauksen (+50 % tuntipalkasta) niiltä tunneilta, jotka osuvat neljännen viikonlopun ajalle. Poista valinta, jos teillä on sovittu toisin.
+          </span>
+        </span>
+      </label>
+
+      <label class="toggle">
         <input type="checkbox" bind:checked={p.trainingBonus} />
         <span>
           <strong>Koulutuslisä</strong>

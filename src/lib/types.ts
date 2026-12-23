@@ -128,6 +128,8 @@ export interface Profile {
   karenssi?: boolean
   /** false = TES § 10 -tarkistus (vuoro alkaa tai päättyy klo 24–06) pois, esim. paikallinen sopimus */
   section10?: boolean
+  /** false = TES § 16 pitkän viikonlopun tarkistus pois (esim. paikallinen sopimus) */
+  longWeekend?: boolean
   /** Sairauksien alkupäivät, joilta karenssia ei lasketa (työtapaturma, Kelan päiväraha alkanut tms.) */
   karenssiExempt?: string[]
   payRhythm: '2xkk' | '1xkk'

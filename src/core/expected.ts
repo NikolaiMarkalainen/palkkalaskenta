@@ -11,6 +11,7 @@
 //    ellei paikallisesti ole sovittu toisin.                                                 mahdollinen saatava
 
 import { isTraining } from '../lib/absence'
+import { missedLongWeekends, type MissedLongWeekend } from './longWeekend'
 import type { Profile } from '../lib/types'
 import type { LineKind } from './import/payslip'
 import { levelPay, supplements, TRAINING_BONUS_EUR_H } from './rates'
@@ -77,6 +78,8 @@ export interface ExpectedPay {
   karenssi: { date: string; hours: number }[]
   /** Karenssipäivät, jotka on asetettu maksettaviksi (poikkeus), tämän maksun sairaustunnein */
   karenssiWaived: { date: string; hours: number }[]
+  /** § 16: toteutumatta jäänyt pitkä viikonloppu tämän maksun lisäjaksolla (korvaus +50 %, mahdollinen saatava) */
+  longWeekends: (MissedLongWeekend & { rate: number; amount: number })[]
   /** Jaksot, joilla laskettiin */
   schedule: Schedule
 }
@@ -459,8 +462,21 @@ export function expectedPay(o: ExpectedOptions): ExpectedPay {
     absenceHours: r4(absenceHours),
     karenssi: karenssiHours,
     karenssiWaived: waivedHours,
+    longWeekends: o.profile.longWeekend === false ? [] : longWeekendsIn(o.shifts, sch.supplements, (d) => baseHourly(o.profile, d)),
     extensions: extensionChecks(baseShifts),
     section10Amount: o.kta && s10h ? r2(s10h * o.kta * 0.5) : undefined,
     schedule: sch,
   }
+}
+
+/** § 16: tämän maksun lisäjaksolle osuvat toteutumatta jääneet pitkät viikonloput (historia kaikista annetuista vuoroista) */
+function longWeekendsIn(shifts: ShiftTimes[], range: { start: string; end: string }, rateOf: (d: string) => number | undefined) {
+  if (!shifts.length) return []
+  const dates = shifts.map((s) => s.date).sort()
+  return missedLongWeekends(shifts, dates[0], addDays(dates.at(-1)!, 1))
+    .filter((m) => m.hours > 0 && m.friday >= range.start && m.friday <= range.end)
+    .map((m) => {
+      const rate = rateOf(m.friday) ?? 0
+      return { ...m, rate, amount: Math.round(Number((m.hours * rate * 0.5 * 100).toPrecision(12))) / 100 }
+    })
 }

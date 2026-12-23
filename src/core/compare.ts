@@ -421,6 +421,28 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
     })
   }
 
+  // § 16: toteutumatta jäänyt pitkä viikonloppu (pe 18 – ma 06 vähintään 4 viikon välein)
+  for (const m of expected.longWeekends ?? []) {
+    const paid = r2(sum(earnings.filter((l) => /pitkä\s*(viikonloppu|vkl)/i.test(l.label)).map((l) => l.total)))
+    const mon = addDaysLocal(m.friday, 3)
+    checks.push({
+      id: `saatava-pitkavkl-${m.friday}`,
+      group: 'saatavat',
+      label: `Pitkä viikonloppu ${dm(m.friday)}–${dm(mon)} ei toteutunut`,
+      detail: `${hm(m.hours)} h työtä pe 18 – ma 06 · korvaus +50 %`,
+      expected: m.amount,
+      paid,
+      diff: r2(paid - m.amount),
+      status: paid >= m.amount - 0.01 ? 'ok' : 'warn',
+      ref: '§ 16, § 51',
+      explanation:
+        `TES § 16: vähintään neljän viikon välein annetaan vapaaksi pitkä viikonloppu perjantaista klo 18 maanantaihin klo 06. ` +
+        `Edellinen vapaa pitkä viikonloppu tulosteiden mukaan alkoi ${dm(m.previousFree)}, eikä seuraavien neljän viikonlopun aikana ollut vapaata. ` +
+        `Toteutumatta jääneestä maksetaan 50 %:lla korotettu tuntipalkka niiltä tunneilta, joilla pitkä viikonloppu ei toteutunut: ${hm(m.hours)} h × ${eur(m.rate)} × 50 % = ${eur(m.amount)}. ` +
+        `Jos työvuorolistaan oli suunniteltu jokin muu pitkä viikonloppu, korvaus määräytyy sen mukaan; paikallisesti tai kertaluonteisesti on myös voitu sopia toisin. Tätä ei lasketa erotukseen.`,
+    })
+  }
+
   // § 31: pidennys suunniteltuun vuoroon verrattuna; tulosteen TP ylitys on maksun peruste
   const ext = expected.extensions ?? []
   const short = ext.filter((x) => x.due > x.recorded)
@@ -454,3 +476,5 @@ export function compare(expected: ExpectedPay, slip: ParsedPayslip): Comparison 
     counts,
   }
 }
+
+const addDaysLocal = (date: string, n: number) => new Date(Date.parse(date + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10)
