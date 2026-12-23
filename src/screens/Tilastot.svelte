@@ -18,6 +18,7 @@
 
   let by = $state<'maksu' | 'kuukausi'>('maksu')
   let year = $state<string>('kaikki')
+  let metric = $state<'brutto' | 'netto'>('netto')
 
   const years = $derived([...new Set(($slips ?? []).map((s) => s.payDate.slice(0, 4)))].sort().reverse())
   const inYear = $derived(($slips ?? []).filter((s) => year === 'kaikki' || s.payDate.startsWith(year)))
@@ -26,7 +27,8 @@
     inYear.map((s) => ({
       id: s.id,
       slip: s.parsed,
-      comparison: checkPay(s.payDate, app.profile, $allShifts ?? [], s.parsed, undefined, parsedAll).comparison,
+      // Tarkistukset vasta, kun vuorot on ladattu (muuten hetkellisesti kymmeniä vääriä varoituksia)
+      comparison: $allShifts ? checkPay(s.payDate, app.profile, $allShifts, s.parsed, undefined, parsedAll).comparison : undefined,
     })),
   )
   const rows = $derived(statRows(items, by))
@@ -106,12 +108,34 @@
     </div>
 
     <Card>
-      <h3>Brutto {by === 'maksu' ? 'maksuittain' : 'kuukausittain'}</h3>
+      <div class="charthead">
+        <h3>{metric === 'netto' ? 'Netto' : 'Brutto'} {by === 'maksu' ? 'maksuittain' : 'kuukausittain'}</h3>
+        <div class="chartctl">
+          <div class="seg small-seg" role="tablist" aria-label="Palkka">
+            <button role="tab" aria-selected={metric === 'netto'} class={{ on: metric === 'netto' }} onclick={() => (metric = 'netto')}>Netto</button>
+            <button role="tab" aria-selected={metric === 'brutto'} class={{ on: metric === 'brutto' }} onclick={() => (metric = 'brutto')}>Brutto</button>
+          </div>
+          <div class="seg small-seg" role="tablist" aria-label="Kaavion ryhmittely">
+            <button role="tab" aria-selected={by === 'maksu'} class={{ on: by === 'maksu' }} onclick={() => (by = 'maksu')}>Maksu</button>
+            <button role="tab" aria-selected={by === 'kuukausi'} class={{ on: by === 'kuukausi' }} onclick={() => (by = 'kuukausi')}>Kuukausi</button>
+          </div>
+        </div>
+      </div>
       <BarChart
-        ariaLabel="Bruttopalkka"
+        ariaLabel={metric === 'netto' ? 'Nettopalkka' : 'Bruttopalkka'}
         format={eur0}
-        items={chrono.map((r) => ({ key: r.key, label: short(r), value: r.gross, status: status(r), tip: `${long(r)} · netto ${money(r.net)}${r.err ? ` · ${r.err} poikkeamaa` : ''}` }))}
+        items={chrono.map((r) => ({
+          key: r.key,
+          label: short(r),
+          value: metric === 'netto' ? r.net : r.gross,
+          status: status(r),
+          tip: `${long(r)} · netto ${money(r.net)} · brutto ${money(r.gross)}${r.err ? ` · ${r.err} poikkeamaa` : ''}`,
+        }))}
       />
+      <p class="legend subtle">
+        Keskimäärin {money(chrono.length ? (metric === 'netto' ? sum.net : sum.gross) / chrono.length : 0)} / {by === 'maksu' ? 'maksu' : 'kk'}
+        {#if by === 'kuukausi'} · {sum.payDates.length} maksua {chrono.length} kuukaudessa{/if}
+      </p>
       <p class="legend subtle"><span class="ico err">✕</span> poikkeama · <span class="ico warn">!</span> tarkistettavaa · napauta pylvästä</p>
     </Card>
 
@@ -281,6 +305,10 @@
   .tiles :global(.card) { display: flex; flex-direction: column; gap: 2px; }
   .big { font-size: 1.25rem; display: flex; align-items: center; gap: 6px; }
   h3 { margin: 0 0 8px; font-size: 0.95rem; }
+  .charthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 6px; }
+  .charthead h3 { margin: 0; }
+  .chartctl { display: flex; flex-wrap: wrap; gap: 6px; }
+  .small-seg button { padding: 4px 10px; font-size: 0.8rem; }
   .legend { margin: 6px 0 0; font-size: 0.76rem; }
   .ico { font-weight: 700; }
   .ico.err { color: var(--err); }
