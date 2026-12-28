@@ -127,3 +127,35 @@ describe('dedupeByPayDate', () => {
     expect(r.dropped.map((x) => x.n)).toEqual([1])
   })
 })
+
+describe('jakson reunan katkaisema yön yli -vuoro', () => {
+  const plan = (date: string, start: string, end: string): ImportedShift => ({ date, start, end, code: 'A', source: 'suunniteltu' })
+  const list = file('lista.pdf', '2027-03-22', '2027-04-11', [plan('2027-03-31', '16:00', '02:20')], {}, 'suunniteltu')
+  const march = file('tehty.pdf', '2027-03-16', '2027-03-31', [s('2027-03-31', '16:00', '00:00')])
+
+  it('lista tuo jatko-osan, kun toteutunut loppuu jakson reunaan (tallennettu)', () => {
+    const r = planShiftImport([list], [{ id: 'x', date: '2027-03-31', start: '16:00', end: '00:00', code: 'A' }])
+    expect(view(r)).toEqual(['2027-04-01 00:00-02:20 f0 new'])
+  })
+  it('sama samassa tuonnissa; uusintatuonti ei muuta mitään', () => {
+    expect(view(planShiftImport([march, list], []))).toEqual(['2027-03-31 16:00-00:00 f0 new', '2027-04-01 00:00-02:20 f1 new'])
+    const stored = [
+      { id: 'x', date: '2027-03-31', start: '16:00', end: '00:00', code: 'A' },
+      { id: 'y', date: '2027-04-01', start: '00:00', end: '02:20', code: 'A', scheduled: true },
+    ]
+    expect(planShiftImport([march, list], stored).every((x) => x.status === 'same')).toBe(true)
+  })
+  it('keskiyöhön päättynyt toteutunut muualla kuin jakson reunassa pysyy', () => {
+    const l = file('lista.pdf', '2027-03-22', '2027-04-11', [plan('2027-03-24', '16:00', '02:20')], {}, 'suunniteltu')
+    expect(view(planShiftImport([l], [{ id: 'x', date: '2027-03-24', start: '16:00', end: '00:00' }]))).toEqual(['2027-03-24 16:00-02:20 f0 superseded (ei)'])
+  })
+  it('toteutunut korvaa listan vuorosta vain oman jaksonsa osan', () => {
+    const whole = [{ id: 'z', date: '2027-03-31', start: '16:00', end: '02:20', code: 'A', scheduled: true }]
+    const a = planShiftImport([march], whole)
+    expect(a.map((x) => `${x.date} ${x.start}-${x.end} ${x.source} ${x.conflicts[0].id}`)).toEqual(['2027-03-31 16:00-00:00 toteutunut z', '2027-04-01 00:00-02:20 suunniteltu z'])
+    const april = file('huhti.pdf', '2027-04-01', '2027-04-15', [s('2027-04-01', '00:00', '02:00')])
+    const b = planShiftImport([april], whole)
+    expect(b.map((x) => `${x.date} ${x.start}-${x.end} ${x.source}`)).toEqual(['2027-03-31 16:00-00:00 suunniteltu', '2027-04-01 00:00-02:00 toteutunut'])
+    expect(planShiftImport([march, april], whole).map((x) => `${x.date} ${x.start}-${x.end} ${x.source}`)).toEqual(['2027-03-31 16:00-00:00 toteutunut', '2027-04-01 00:00-02:00 toteutunut'])
+  })
+})

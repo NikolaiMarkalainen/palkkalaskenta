@@ -3,15 +3,18 @@
 
 import { shiftMinutes, splitShift } from '../shiftHours'
 import type { ImportedShift, TotalKey, VelhoImport } from './tyovuorovelho'
+import { nextDay } from '../midnight'
 import type { ShiftExtras } from '../../lib/types'
 
-export interface ExistingShift {
+export interface ExistingShift extends ShiftExtras {
   id: string
   date: string
   start: string
   end: string
   /** Tallennettu suunniteltujen työvuorojen tulosteesta (ei vielä toteutunut) */
   scheduled?: boolean
+  code?: string
+  absence?: string
 }
 
 export type RowStatus = 'new' | 'same' | 'overlap' | 'superseded'
@@ -72,6 +75,8 @@ const sameTimes = (a: { date: string; start: string; end: string }, b: { date: s
  * - Tallennettu vuoro samoilla ajoilla → 'same' (ei tuoda); päällekkäinen → 'overlap' (korvataan).
  * - Toteutunut voittaa aina suunnitellun: Toteutuneet-tulosteet käsitellään ensin, eikä suunniteltu vuoro
  *   korvaa tallennettua toteutunutta (merkitään 'superseded').
+ * - Tuloste kertoo vain oman jaksonsa: jakson reuna katkaisee yön yli -vuoron keskiyöhön. Työvuorolistan
+ *   vuorosta tuodaan silloin jatko-osa seuraavalle päivälle, ja korvattaessa jakson ulkopuolinen osa säilyy.
  */
 export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]): PlannedRow[] {
   // Uusin jakso ensin, jotta se voittaa päällekkäisyyksissä
@@ -82,8 +87,19 @@ export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]):
   const kept: PlannedRow[] = []
   const superseded: PlannedRow[] = []
 
+  /** Toteutunut vuoro loppuu keskiyöhön vain, koska sen tulosteen jakso loppuu: listan vuorosta jää jatko-osa */
+  const afterCut = <T extends ImportedShift>(s: T): T => {
+    if (s.end > s.start || s.end === '00:00') return s
+    const head = (e: { date: string; start: string; end: string }) => e.date === s.date && e.start === s.start && e.end === '00:00'
+    const cut =
+      kept.some((k) => head(k) && !planned(k.file) && files[k.file].parsed.period.end === s.date) ||
+      existing.some((e) => head(e) && !e.scheduled && isPayEdge(s.date))
+    return cut ? { ...s, date: nextDay(s.date), start: '00:00' } : s
+  }
+
   for (const fi of order) {
-    for (const s of withCallIns(files[fi].parsed)) {
+    for (const whole of withCallIns(files[fi].parsed)) {
+      const s = planned(fi) ? afterCut(whole) : whole
       const iv = interval(s)
       const prior = kept.filter((k) => overlaps(interval(k), iv))
       if (prior.some((k) => sameTimes(k, s))) continue // sama vuoro jo toisesta tulosteesta
@@ -102,8 +118,28 @@ export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]):
       kept.push({ ...s, file: fi, status, conflicts: same ? [] : conflicts, include: status !== 'same' })
     }
   }
+
+  // Korvattavan vuoron osa, joka jää tulosteen jakson ulkopuolelle, säilytetään
+  for (const k of [...kept]) {
+    const { period } = files[k.file].parsed
+    for (const e of k.conflicts) {
+      const parts: ExistingShift[] = []
+      if (e.end < e.start && e.end !== '00:00') {
+        if (k.date === period.end && k.end === '00:00' && e.date === k.date) parts.push({ ...e, date: nextDay(e.date), start: '00:00', callIn: undefined, extension: undefined, otSupplements: undefined, planned: undefined })
+        if (k.date === period.start && k.start === '00:00' && nextDay(e.date) === k.date) parts.push({ ...e, end: '00:00', planned: undefined })
+      }
+      for (const { id: _id, scheduled, code, absence, date, start, end, callIn, extension, otSupplements } of parts) {
+        const part = { date, start, end, code: code ?? '', absence, callIn, extension, otSupplements }
+        if (kept.some((x) => overlaps(interval(x), interval(part)))) continue
+        kept.push({ ...part, source: scheduled ? 'suunniteltu' : 'toteutunut', file: k.file, status: 'overlap', conflicts: [e], include: true })
+      }
+    }
+  }
   return [...kept, ...superseded].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start) || a.file - b.file)
 }
+
+/** Palkanmaksujakson viimeinen päivä (15. tai kuun viimeinen), johon Toteutuneet-tuloste loppuu */
+const isPayEdge = (d: string) => d.endsWith('-15') || nextDay(d).endsWith('-01')
 
 /** Tulosteen sisällön tunniste: sama jakso, samat vuorot ja summat = sama tuloste (PDF:n tavut voivat erota) */
 export function printoutKey(p: VelhoImport): string {

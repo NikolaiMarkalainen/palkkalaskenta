@@ -1,6 +1,8 @@
 // TyövuoroVelho-tulosteen ("Toteutuneet työvuorot", PDF) jäsennys.
 // Toimii PDF:n tekstielementeistä (sijainti + teksti), joten sama logiikka toimii selaimessa ja testeissä.
 //
+// Kolme tulostetta: "Toteutuneet työvuorot", "Suunnitellut työvuorot" ja "Työvuorolistat" (yksi sarake, ei tuntijakoa).
+//
 // Tulosteen rakenne:
 //  - otsikko "Toteutuneet työvuorot: 16.12.2026 - 31.12.2026 (24/2026)"
 //  - sarakeotsikot: pvm | Suunnitellut | Toteutuneet | Yht | Ilta | Yö | La | Su | Su Ilta | Su Yö | ErLa (| ErLa Ilta | ErLa Yö sivulla 2)
@@ -105,11 +107,17 @@ export function parseOvertimeSupplements(events: string[]): OvertimeSupplement[]
 
 export class NotVelhoError extends Error {
   constructor() {
-    super('Tiedosto ei näytä TyövuoroVelhon "Toteutuneet työvuorot"- tai "Suunnitellut työvuorot" -tulosteelta. Vain TyövuoroVelhon henkilökohtainen tuloste (PDF) tunnistetaan.')
+    super('Tiedosto ei näytä TyövuoroVelhon tulosteelta. Tuetut tulosteet (PDF): "Toteutuneet työvuorot", "Suunnitellut työvuorot" ja "Työvuorolistat".')
   }
 }
 
-const TITLE = /(Toteutuneet|Suunnitellut) työvuorot:\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/
+export class SharedRosterError extends Error {
+  constructor() {
+    super('Työvuorolistassa on usean henkilön vuorot. Tulosta lista vain omista vuoroistasi.')
+  }
+}
+
+const TITLE = /(Toteutuneet työvuorot|Suunnitellut työvuorot|Työvuorolistat(?:\s*\([^)]*\))?):\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/
 const DAY = /^(ma|ti|ke|to|pe|la|su)\s+(\d{1,2})\.(\d{1,2})\.$/
 const RANGE = /^(@)?(\d{2}):(\d{2})-(\d{2}):(\d{2})([A-ZÅÄÖ]*)(?:\*(\S+))?$/
 const DURATION = /^(\d{1,3}):(\d{2})$/
@@ -159,7 +167,9 @@ export function parseVelho(items: TextItem[]): VelhoImport {
   const titleRow = all.find((r) => r.some((i) => TITLE.test(i.str)))
   const title = titleRow?.map((i) => i.str).join(' ').match(TITLE)
   if (!title) throw new NotVelhoError()
-  const kind: VelhoImport['kind'] = title[1] === 'Suunnitellut' ? 'suunniteltu' : 'toteutunut'
+  const kind: VelhoImport['kind'] = title[1] === 'Toteutuneet työvuorot' ? 'toteutunut' : 'suunniteltu'
+  // "Työvuorolistat (17/2026): …": sarake per henkilö, vuorot kokonaisina ("16:00-02:20*JP5I2"), vain kokonaistunnit
+  const roster = title[1].startsWith('Työvuorolistat')
   const [d1, m1, y1, d2, m2, y2] = title.slice(2).map(Number)
   const period = { start: iso(y1, m1, d1), end: iso(y2, m2, d2) }
 
@@ -211,6 +221,13 @@ export function parseVelho(items: TextItem[]): VelhoImport {
       }
     }
     if (row[0].str === 'pvm') {
+      if (roster) {
+        // Otsikko (nimi) voi olla PDF:ssä kahdesti samassa kohdassa; nimeä ei lueta talteen
+        const columns = row.filter((i) => i.str.trim() !== 'pvm')
+        if (columns.some((i) => Math.abs(i.x - columns[0].x) > 5)) throw new SharedRosterError()
+        headers = columns.slice(0, 1).map((i) => ({ x: i.x, str: 'Suunnitellut' }))
+        continue
+      }
       headers = row.slice(1).map((i) => ({ x: i.x, str: i.str.trim() }))
       continue
     }

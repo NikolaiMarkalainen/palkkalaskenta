@@ -1,5 +1,6 @@
 // Tallennuskerroksen julkinen rajapinta. Näkymät ja laskentaydin käyttävät vain näitä funktioita.
 
+import { nextDay } from '../core/midnight'
 import { liveQuery } from 'dexie'
 import { db, type FileKind, type StoredFile, type StoredPayslip, type StoredShift } from './db'
 import { PAYSLIP_PARSER_VERSION, type ParsedPayslip } from '../core/import/payslip'
@@ -53,6 +54,17 @@ export async function updateShift(id: string, input: ShiftInput): Promise<void> 
 
 export async function deleteShift(id: string): Promise<void> {
   await db.shifts.delete(id)
+}
+
+/** Muokkaa kahdessa osassa tallennettua yön yli -vuoroa (ks. core/midnight): jatko-osa pysyy seuraavan päivän osana. */
+export async function updateJoinedShift(id: string, tailId: string, input: ShiftInput): Promise<void> {
+  const { date, start, end, note } = input
+  const continues = end < start && end !== '00:00'
+  await db.transaction('rw', db.shifts, async () => {
+    await updateShift(id, { date, start, end: continues ? '00:00' : end, note })
+    if (continues) await db.shifts.update(tailId, { date: nextDay(date), start: '00:00', end, updatedAt: now() })
+    else await db.shifts.delete(tailId)
+  })
 }
 
 /** Vuorot alkupäivän mukaan välillä [from, to] (molemmat mukaan lukien), aikajärjestyksessä. */

@@ -15,7 +15,7 @@ Sovellus ei ole Palmian virallinen palvelu.
 
 | Mitä | Tiedosto |
 |---|---|
-| Vuorot | TyövuoroVelhon henkilökohtainen tuloste "Toteutuneet työvuorot" tai "Suunnitellut työvuorot" (PDF) |
+| Vuorot | TyövuoroVelhon henkilökohtainen tuloste "Toteutuneet työvuorot", "Suunnitellut työvuorot" tai "Työvuorolistat" (PDF) |
 | Palkkalaskelmat | Maventan palkkalaskelma (PDF) |
 | Verokortti | luvut syötetään käsin |
 

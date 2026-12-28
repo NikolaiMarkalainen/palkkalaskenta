@@ -2,6 +2,7 @@
   // Vuorot kalenteriin: .ics (Google, Apple, Outlook) tai Google Calendarin CSV. Tiedosto ladataan laitteelle;
   // Google Calendarissa: Asetukset → Tuo ja vie → Tuo → valitse kalenteri (esim. perhekalenteri).
   import { exportable, toGoogleCsv, toIcs, type CalendarShift } from '../core/calendarExport'
+  import { joinMidnight } from '../core/midnight'
   import { todayIso } from '../core/periods'
   import { date } from '../lib/format'
   import { downloadBlob } from '../storage'
@@ -14,7 +15,8 @@
   let title = $state((typeof localStorage !== 'undefined' && localStorage.getItem(KEY)) || 'Työvuoro')
   let absences = $state(false)
 
-  const chosen = $derived(range === 'tulevat' ? shifts.filter((s) => s.date >= todayIso()) : shifts)
+  const joined = $derived(joinMidnight(shifts))
+  const chosen = $derived(range === 'tulevat' ? joined.filter((s) => s.date >= todayIso()) : joined)
   const list = $derived(exportable(chosen, { includeAbsences: absences }))
   const span = $derived(list.length ? `${date(list[0].date)} – ${date(list.at(-1)!.date)}` : '')
 

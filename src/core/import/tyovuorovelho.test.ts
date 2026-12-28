@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NotVelhoError, parseVelho, type TextItem } from './tyovuorovelho'
+import { NotVelhoError, parseVelho, SharedRosterError, type TextItem } from './tyovuorovelho'
 
 // Keksitty tuloste samalla asettelulla kuin TyövuoroVelhon "Toteutuneet työvuorot" -PDF.
 const H = { pvm: 30, Suunnitellut: 91, Toteutuneet: 177, Yht: 263, Ilta: 336, 'Yö': 371, La: 400, Su: 427, 'Su Ilta': 449, 'Su Yö': 486, ErLa: 522 }
@@ -143,5 +143,32 @@ describe('merkintä ilman koodia (koulutus K)', () => {
       ['2027-04-03', '08:00', '16:00', 'RA1', ''],
     ])
     expect(r.skipped).toEqual([{ date: '2027-04-04', text: '00:00-00:00S' }])
+  })
+})
+
+describe('Työvuorolistat-tuloste', () => {
+  const roster = (extra: [number, [number, string][]][] = []) =>
+    page([
+      [830, [[30, 'Työvuorolistat (3/2027): 1.2.2027 - 21.2.2027 (vko 5 - 7)']]],
+      [755, [[30, 'pvm'], [30, 'pvm'], [70, 'Esimerkki'], [70, 'Esimerkki']]],
+      [728, [[30, 'ma 1.2.'], [70, '08:00-16:00*D1']]],
+      [703, [[30, 'ti 2.2.']]],
+      [679, [[30, 'pe 5.2.'], [70, '16:00-02:20*N1']]],
+      [311, [[30, 'Yhteensä'], [70, '18:20']]],
+      [9, [[30, '0:00'], [43, 'Ei lasketa vahvuuksiin']]],
+      ...extra,
+    ])
+  it('vuorot kokonaisina, suunniteltuina, tunnit Yhteensä-riviltä', () => {
+    const r = parseVelho(roster())
+    expect(r.kind).toBe('suunniteltu')
+    expect(r.period).toEqual({ start: '2027-02-01', end: '2027-02-21' })
+    expect(r.shifts).toEqual([
+      { date: '2027-02-01', start: '08:00', end: '16:00', code: 'D1', source: 'suunniteltu' },
+      { date: '2027-02-05', start: '16:00', end: '02:20', code: 'N1', source: 'suunniteltu' },
+    ])
+    expect(r.totals.total).toBeCloseTo(18 + 20 / 60, 6)
+  })
+  it('usean henkilön lista hylätään', () => {
+    expect(() => parseVelho(roster([[755, [[140, 'Toinen']]]]))).toThrow(SharedRosterError)
   })
 })

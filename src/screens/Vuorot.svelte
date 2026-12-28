@@ -8,6 +8,7 @@
   import StoredFiles from '../components/StoredFiles.svelte'
   import { dayInfo, holidaysOfYear } from '../core/holidays'
   import { periodOf, todayIso } from '../core/periods'
+  import { joinMidnight } from '../core/midnight'
   import { splitShift } from '../core/shiftHours'
   import { summarizeWorkPeriod, workPeriodOf } from '../core/workPeriod'
   import { date, day, hm } from '../lib/format'
@@ -18,6 +19,7 @@
     deleteShift,
     requestPersistence,
     shiftsBetween,
+    updateJoinedShift,
     updateShift,
     type ShiftInput,
     type StoredShift,
@@ -41,8 +43,11 @@
   }
   const monthQuery = $derived(shiftsBetween(shift(`${month}-01`, -7), shift(`${month}-01`, 42)))
   const periodQuery = $derived(shiftsBetween(period.start, period.end))
-  const split = (list: StoredShift[] | undefined) => (list ?? []).map((s) => ({ ...s, ...splitShift(s) }))
-  const monthRows = $derived(split($monthQuery))
+  const split = <T extends StoredShift>(list: T[] | undefined) => (list ?? []).map((s) => ({ ...s, ...splitShift(s) }))
+  // Jakson vaihteessa kahteen osaan jaettu yön yli -vuoro näkyy kalenterissa yhtenä; jaksoissa osat ovat erikseen
+  const joined = $derived(joinMidnight($monthQuery ?? []))
+  const monthRows = $derived(split(joined))
+  const continuesTo = (id: string) => joined.find((s) => s.id === id)?.tail?.end
   const rows = $derived(split($periodQuery))
   const dayRows = $derived(monthRows.filter((s) => s.date === selectedDate))
   const selectedInfo = $derived(dayInfo(selectedDate))
@@ -104,14 +109,15 @@
 
   // ---- Lomakkeet ----
   // undefined = suljettu, null = uusi vuoro, olio = muokattava vuoro
-  let editing = $state<StoredShift | null | undefined>(undefined)
+  let editing = $state<(StoredShift & { tail?: StoredShift }) | null | undefined>(undefined)
   const defaults = $derived.by((): ShiftInput => {
     const last = rows.at(-1) ?? monthRows.at(-1)
     return { date: selectedDate, start: last?.start ?? '14:00', end: last?.end ?? '22:00' }
   })
 
   async function save(input: ShiftInput) {
-    if (editing) await updateShift(editing.id, input)
+    if (editing?.tail) await updateJoinedShift(editing.id, editing.tail.id, input)
+    else if (editing) await updateShift(editing.id, input)
     else {
       await addShift(input)
       requestPersistence()
@@ -121,6 +127,7 @@
   }
   async function remove() {
     if (editing) await deleteShift(editing.id)
+    if (editing?.tail) await deleteShift(editing.tail.id)
     editing = undefined
   }
 
@@ -148,7 +155,7 @@
   </div>
   <p class="formats subtle">
     <strong>Tuetut tiedostot:</strong> TyövuoroVelhon henkilökohtainen tuloste (PDF): <em>Toteutuneet työvuorot</em> (tehdyt, palkan peruste)
-    ja <em>Suunnitellut työvuorot</em> (työvuorolista, esim. tuleva 3 vk jakso). Toteutunut korvaa aina suunnitellun. Useita tulosteita voi
+    sekä <em>Suunnitellut työvuorot</em> ja <em>Työvuorolistat</em> (tulevat vuorot, esim. 3 vk jakso). Toteutunut korvaa aina suunnitellun. Useita tulosteita voi
     tuoda kerralla. Muita vuorolistoja ei vielä tunnisteta: lisää vuorot silloin käsin.
   </p>
 
@@ -295,6 +302,7 @@
                 <div class="when">
                   <strong>{day(s.shift.date)}</strong>
                   <span class="num">{s.shift.start}–{s.shift.end}</span>
+                  {#if continuesTo(s.shift.id)}<span class="subtle">jatkuu klo {continuesTo(s.shift.id)} asti</span>{/if}
                 </div>
                 <div class="what">
                   <div class="spread">
@@ -397,6 +405,7 @@
                 <div class="when">
                   <strong>{day(s.date)}</strong>
                   <span class="num">{s.start}–{s.end}</span>
+                  {#if continuesTo(s.id)}<span class="subtle">jatkuu klo {continuesTo(s.id)} asti</span>{/if}
                 </div>
                 <div class="what">
                   <div class="spread">

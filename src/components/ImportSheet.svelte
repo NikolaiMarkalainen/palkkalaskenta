@@ -140,7 +140,7 @@
                   <strong>{day(r.date)}</strong>
                   <span class="num">{r.start}–{r.end}</span>
                 </span>
-                <span class="code subtle">{r.code}{#if r.absence} · {absenceLabel(r.absence).toLowerCase()}{/if}{#if r.callIn} · hälytys {hm(r.callIn)} h{/if}</span>
+                <span class="code subtle">{r.start === '00:00' && r.source === 'suunniteltu' ? 'jatkoa edelliselle päivälle · ' : ''}{r.code}{#if r.absence} · {absenceLabel(r.absence).toLowerCase()}{/if}{#if r.callIn} · hälytys {hm(r.callIn)} h{/if}</span>
                 <span class="st">{r.status === 'superseded' && r.source === 'suunniteltu' ? 'Toteutunut tallessa' : statusText[r.status]}</span>
               </label>
               {#if r.status === 'overlap'}
