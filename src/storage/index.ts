@@ -186,7 +186,7 @@ export async function rereadShiftFiles(): Promise<RereadResult> {
   for (const r of rows.filter((x) => x.status === 'same')) {
     const e = existing.find((x) => x.date === r.date && x.start === r.start && x.end === r.end)
     if (!e) continue
-    const want = { code: r.code || undefined, absence: r.absence, callIn: r.callIn, extension: r.extension, otSupplements: r.otSupplements?.length ? $plain(r.otSupplements) : undefined, planned: r.planned ? $plain(r.planned) : undefined }
+    const want = { code: r.code || undefined, absence: r.absence, callIn: r.callIn, extension: r.extension, otSupplements: r.otSupplements?.length ? $plain(r.otSupplements) : undefined, planned: r.planned ? $plain(r.planned) : undefined, scheduled: e.scheduled || (r.source === 'suunniteltu' && !e.absence) || undefined }
     const differs = (Object.keys(want) as (keyof typeof want)[]).some((k) => JSON.stringify(e[k]) !== JSON.stringify(want[k]))
     if (differs) updates.push({ id: e.id, changes: { ...want, updatedAt: now() } })
   }

@@ -135,7 +135,7 @@ describe('jakson reunan katkaisema yön yli -vuoro', () => {
 
   it('lista tuo jatko-osan, kun toteutunut loppuu jakson reunaan (tallennettu)', () => {
     const r = planShiftImport([list], [{ id: 'x', date: '2027-03-31', start: '16:00', end: '00:00', code: 'A' }])
-    expect(view(r)).toEqual(['2027-04-01 00:00-02:20 f0 new'])
+    expect(view(r)).toEqual(['2027-03-31 16:00-00:00 f0 same (ei)', '2027-04-01 00:00-02:20 f0 new'])
   })
   it('sama samassa tuonnissa; uusintatuonti ei muuta mitään', () => {
     expect(view(planShiftImport([march, list], []))).toEqual(['2027-03-31 16:00-00:00 f0 new', '2027-04-01 00:00-02:20 f1 new'])
@@ -157,5 +157,42 @@ describe('jakson reunan katkaisema yön yli -vuoro', () => {
     const b = planShiftImport([april], whole)
     expect(b.map((x) => `${x.date} ${x.start}-${x.end} ${x.source}`)).toEqual(['2027-03-31 16:00-00:00 suunniteltu', '2027-04-01 00:00-02:00 toteutunut'])
     expect(planShiftImport([march, april], whole).map((x) => `${x.date} ${x.start}-${x.end} ${x.source}`)).toEqual(['2027-03-31 16:00-00:00 toteutunut', '2027-04-01 00:00-02:00 toteutunut'])
+  })
+})
+
+describe('muuttuneet ajat korvaavat tallennetun', () => {
+  const printed = (f: ParsedFile, d: string): ParsedFile => ({ ...f, parsed: { ...f.parsed, printed: d } })
+  const plan = (date: string, start: string, end: string): ImportedShift => ({ date, start, end, code: 'P', source: 'suunniteltu' })
+  const old = { source: 'velho' as const, updatedAt: '2027-03-10T10:00:00.000Z' }
+  const list = (...shifts: ImportedShift[]) => printed(file('lista.pdf', '2027-03-08', '2027-03-28', shifts, {}, 'suunniteltu'), '2027-03-17')
+
+  it('Toteutuneet-tulosteen esitäytetty tuleva vuoro on suunniteltu, mennyt tehty, poissaolo vahvistettu', () => {
+    const f = printed(file('t.pdf', '2027-03-01', '2027-03-15', [s('2027-03-09', '08:00', '16:00'), s('2027-03-10', '08:00', '16:00'), { ...s('2027-03-12', '08:00', '16:00'), absence: 'S' }]), '2027-03-10')
+    expect(planShiftImport([f], []).map((r) => r.source)).toEqual(['toteutunut', 'suunniteltu', 'toteutunut'])
+  })
+  it('ennen vuoroa tallennettu (ilman merkintää) korvataan listalla; tehtyä ei, mutta sen voi valita', () => {
+    const r = planShiftImport([list(plan('2027-03-09', '09:00', '17:00'), plan('2027-03-20', '09:00', '17:00'))], [
+      { id: 'tehty', date: '2027-03-09', start: '08:00', end: '16:00', ...old },
+      { id: 'tuleva', date: '2027-03-20', start: '08:00', end: '16:00', ...old },
+    ])
+    expect(view(r)).toEqual(['2027-03-09 09:00-17:00 f0 superseded (ei)', '2027-03-20 09:00-17:00 f0 overlap'])
+    expect(r.map((x) => x.conflicts[0].id)).toEqual(['tehty', 'tuleva'])
+  })
+  it('siirtynyt aika ilman päällekkäisyyttä korvaa saman päivän vanhan; käsin lisätty säilyy', () => {
+    const r = planShiftImport([list(plan('2027-03-20', '16:00', '22:00'))], [
+      { id: 'vanha', date: '2027-03-20', start: '06:00', end: '12:00', ...old },
+      { id: 'oma', date: '2027-03-20', start: '13:00', end: '15:00', ...old, source: 'manual' },
+    ])
+    expect(view(r)).toEqual(['2027-03-20 16:00-22:00 f0 overlap'])
+    expect(r[0].conflicts.map((c) => c.id)).toEqual(['vanha'])
+  })
+  it('samassa tuonnissa myöhemmin tulostettu voittaa esitäytetyn', () => {
+    const t = printed(file('t.pdf', '2027-03-16', '2027-03-31', [s('2027-03-20', '08:00', '16:00')]), '2027-03-16')
+    expect(view(planShiftImport([t, list(plan('2027-03-20', '09:00', '17:00'))], []))).toEqual(['2027-03-20 08:00-16:00 f0 superseded (ei)', '2027-03-20 09:00-17:00 f1 new'])
+  })
+  it('jatko-osaa ei lisätä, jos tehty vuoro loppui ennen keskiyötä', () => {
+    const l = printed(file('lista.pdf', '2027-03-22', '2027-04-11', [plan('2027-03-31', '16:00', '02:20')], {}, 'suunniteltu'), '2027-04-02')
+    const r = planShiftImport([l], [{ id: 'x', date: '2027-03-31', start: '16:00', end: '23:00' }])
+    expect(r.every((x) => x.status === 'superseded')).toBe(true)
   })
 })

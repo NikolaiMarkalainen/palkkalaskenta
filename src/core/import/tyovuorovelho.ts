@@ -57,6 +57,8 @@ export interface VelhoImport {
   /** Tulosteen laji: "Toteutuneet työvuorot" (tehty, maksun peruste) tai "Suunnitellut työvuorot" (työvuorolista) */
   kind: 'toteutunut' | 'suunniteltu'
   period: { start: string; end: string }
+  /** Tulostuspäivä ("Tulostettu: 21.12.2026"): Toteutuneet-tuloste on esitäytetty tästä eteenpäin, ei vielä tehty */
+  printed?: string
   shifts: ImportedShift[]
   /** Tulosteen "Maksuun"-rivin summat (tunteina) */
   totals: Partial<Record<TotalKey, number>>
@@ -118,6 +120,7 @@ export class SharedRosterError extends Error {
 }
 
 const TITLE = /(Toteutuneet työvuorot|Suunnitellut työvuorot|Työvuorolistat(?:\s*\([^)]*\))?):\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\s*-\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/
+const PRINTED = /Tulostettu:?\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/
 const DAY = /^(ma|ti|ke|to|pe|la|su)\s+(\d{1,2})\.(\d{1,2})\.$/
 const RANGE = /^(@)?(\d{2}):(\d{2})-(\d{2}):(\d{2})([A-ZÅÄÖ]*)(?:\*(\S+))?$/
 const DURATION = /^(\d{1,3}):(\d{2})$/
@@ -170,6 +173,8 @@ export function parseVelho(items: TextItem[]): VelhoImport {
   const kind: VelhoImport['kind'] = title[1] === 'Toteutuneet työvuorot' ? 'toteutunut' : 'suunniteltu'
   // "Työvuorolistat (17/2026): …": sarake per henkilö, vuorot kokonaisina ("16:00-02:20*JP5I2"), vain kokonaistunnit
   const roster = title[1].startsWith('Työvuorolistat')
+  const pm = all.map((r) => r.map((i) => i.str).join(' ').match(PRINTED)).find(Boolean)
+  const printed = pm ? iso(Number(pm[3]), Number(pm[2]), Number(pm[1])) : undefined
   const [d1, m1, y1, d2, m2, y2] = title.slice(2).map(Number)
   const period = { start: iso(y1, m1, d1), end: iso(y2, m2, d2) }
 
@@ -311,7 +316,7 @@ export function parseVelho(items: TextItem[]): VelhoImport {
   }
 
   const overtimeSupplements = parseOvertimeSupplements(events)
-  return { kind, period, shifts, totals, skipped, overtime, callIn, extension, overtimeSupplements, overtimeTotal, callInTotal, events }
+  return { kind, period, ...(printed ? { printed } : {}), shifts, totals, skipped, overtime, callIn, extension, overtimeSupplements, overtimeTotal, callInTotal, events }
 }
 
 /** Vuoron alku ja loppu minuutteina (päivästä riippumaton vertailuasteikko) */

@@ -135,19 +135,19 @@
           {#each rows as r, i (r.date + r.start + r.file)}
             <li class={r.status}>
               <label>
-                <input type="checkbox" bind:checked={rows[i].include} disabled={r.status === 'same' || r.status === 'superseded'} />
+                <input type="checkbox" bind:checked={rows[i].include} disabled={r.status === 'same' || (r.status === 'superseded' && !r.conflicts.length)} />
                 <span class="when">
                   <strong>{day(r.date)}</strong>
                   <span class="num">{r.start}–{r.end}</span>
                 </span>
                 <span class="code subtle">{r.start === '00:00' && r.source === 'suunniteltu' ? 'jatkoa edelliselle päivälle · ' : ''}{r.code}{#if r.absence} · {absenceLabel(r.absence).toLowerCase()}{/if}{#if r.callIn} · hälytys {hm(r.callIn)} h{/if}</span>
-                <span class="st">{r.status === 'superseded' && r.source === 'suunniteltu' ? 'Toteutunut tallessa' : statusText[r.status]}</span>
+                <span class="st">{r.status === 'superseded' && r.conflicts.length ? 'Toteutunut tallessa' : statusText[r.status]}</span>
               </label>
               {#if r.status === 'overlap'}
                 <span class="subtle conflict">Korvaa: {r.conflicts.map((c) => `${day(c.date)} ${c.start}–${c.end}`).join(', ')}</span>
               {:else if r.status === 'superseded'}
                 <span class="subtle conflict">
-                  {r.source === 'suunniteltu' ? 'Toteutunut vuoro on jo tallessa eri ajalla: suunniteltua ei tuoda' : `Uudemmassa tulosteessa eri aika, ei tuoda (${loaded[r.file].name})`}
+                  {r.conflicts.length ? `Tehty vuoro on tallessa eri ajalla (${r.conflicts.map((c) => `${day(c.date)} ${c.start}–${c.end}`).join(', ')}). Valitse rivi, jos haluat korvata sen.` : `Toisessa tulosteessa on uudempi tai toteutunut aika, ei tuoda (${loaded[r.file].name})`}
                 </span>
               {/if}
             </li>
@@ -194,7 +194,7 @@
   ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); }
   li { padding: 8px 12px; }
   li + li { border-top: 1px solid var(--line); }
-  li.same, li.superseded { opacity: 0.55; }
+  li.same, li.superseded:not(:has(input:enabled)) { opacity: 0.55; }
   label { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 10px; align-items: center; cursor: pointer; }
   input { width: 18px; height: 18px; accent-color: var(--brand); }
   .when { display: flex; flex-direction: column; font-size: 0.9rem; }
