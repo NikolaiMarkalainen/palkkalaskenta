@@ -1,6 +1,6 @@
 // Usean tiedoston tuonti: tulosteiden yhdistäminen, päällekkäisyydet ja Maksuun-tarkistus.
 import { describe, expect, it } from 'vitest'
-import { dedupeByPayDate, interval, planShiftImport, verifyTotals, type ParsedFile } from './batch'
+import { dedupeByPayDate, importChanges, interval, planShiftImport, verifyTotals, type ParsedFile } from './batch'
 import type { ImportedShift, VelhoImport } from './tyovuorovelho'
 
 const s = (date: string, start: string, end: string, code = 'A'): ImportedShift => ({ date, start, end, code, source: 'toteutunut' })
@@ -194,5 +194,53 @@ describe('muuttuneet ajat korvaavat tallennetun', () => {
     const l = printed(file('lista.pdf', '2027-03-22', '2027-04-11', [plan('2027-03-31', '16:00', '02:20')], {}, 'suunniteltu'), '2027-04-02')
     const r = planShiftImport([l], [{ id: 'x', date: '2027-03-31', start: '16:00', end: '23:00' }])
     expect(r.every((x) => x.status === 'superseded')).toBe(true)
+  })
+})
+
+describe('uusi lista päivittää vanhan', () => {
+  const plan = (date: string, start: string, end: string): ImportedShift => ({ date, start, end, code: 'P', source: 'suunniteltu' })
+  const list = (printed: string, shifts: ImportedShift[], totals: VelhoImport['totals'] = {}): ParsedFile => {
+    const f = file('lista.pdf', '2027-03-08', '2027-03-28', shifts, totals, 'suunniteltu')
+    return { ...f, parsed: { ...f.parsed, printed } }
+  }
+  const st = (id: string, date: string, start: string, end: string, more = {}) => ({ id, date, start, end, code: 'P', source: 'velho' as const, scheduled: true, printed: '2027-03-10', updatedAt: '2027-03-10T10:00:00.000Z', ...more })
+  const a = plan('2027-03-20', '08:00', '16:00')
+
+  it('listalta poistunut poistetaan; käsin lisätty, tehty, sairaus ja jakson ulkopuolinen säilyvät', () => {
+    const existing = [
+      st('a', '2027-03-20', '08:00', '16:00'), st('pois', '2027-03-22', '08:00', '16:00'),
+      st('oma', '2027-03-23', '08:00', '16:00', { source: 'manual', scheduled: undefined }),
+      st('tehty', '2027-03-09', '08:00', '16:00', { scheduled: undefined }),
+      st('sairas', '2027-03-24', '08:00', '16:00', { absence: 'S' }),
+      st('ulkona', '2027-03-29', '08:00', '16:00'), st('jatko', '2027-03-08', '00:00', '02:00'),
+    ]
+    const f = [list('2027-03-17', [a])]
+    const r = planShiftImport(f, existing)
+    expect(view(r)).toEqual(['2027-03-20 08:00-16:00 f0 same (ei)', '2027-03-22 08:00-16:00 f0 removed'])
+    expect(importChanges(r, f, existing)).toEqual({ add: [], remove: ['pois'], confirm: [{ id: 'a', printed: '2027-03-17' }] })
+  })
+  it('vanhempi lista ei kumoa uudempaa', () => {
+    const r = planShiftImport([list('2027-03-09', [plan('2027-03-20', '09:00', '17:00')])], [st('a', '2027-03-20', '08:00', '16:00'), st('b', '2027-03-22', '08:00', '16:00')])
+    expect(view(r)).toEqual(['2027-03-20 09:00-17:00 f0 superseded (ei)'])
+    expect(r[0].conflicts[0].id).toBe('a')
+  })
+  it('tulostuspäivä ei tiedossa ja lista tallennusta vanhempi: poisto ehdotetaan, ei valita', () => {
+    const r = planShiftImport([list('2027-03-09', [a])], [st('b', '2027-03-22', '08:00', '16:00', { printed: undefined })])
+    expect(view(r)).toContain('2027-03-22 08:00-16:00 f0 removed (ei)')
+  })
+  it('tuntisumma ei täsmää tai lista tyhjä: mitään ei poisteta', () => {
+    const e = [st('b', '2027-03-22', '08:00', '16:00')]
+    expect(view(planShiftImport([list('2027-03-17', [a], { total: 16 })], e))).toEqual(['2027-03-20 08:00-16:00 f0 new'])
+    expect(planShiftImport([list('2027-03-17', [])], e)).toEqual([])
+  })
+  it('vanha ja uusi lista samassa tuonnissa: uudesta poistunutta ei tuoda', () => {
+    const r = planShiftImport([list('2027-03-10', [a, plan('2027-03-22', '08:00', '16:00')]), list('2027-03-17', [a])], [])
+    expect(view(r)).toEqual(['2027-03-20 08:00-16:00 f1 new', '2027-03-22 08:00-16:00 f0 superseded (ei)'])
+  })
+  it('jakson reunassa jaetun vuoron jatko-osa poistuu mukana', () => {
+    const f = file('t.pdf', '2027-03-16', '2027-03-31', [s('2027-03-18', '08:00', '16:00')])
+    f.parsed.printed = '2027-03-20'
+    const r = planShiftImport([f], [st('ilta', '2027-03-31', '16:00', '00:00'), st('yo', '2027-04-01', '00:00', '02:20')])
+    expect(r.find((x) => x.status === 'removed')?.conflicts.map((c) => c.id)).toEqual(['ilta', 'yo'])
   })
 })

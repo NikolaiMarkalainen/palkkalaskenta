@@ -155,7 +155,7 @@
   </div>
   <p class="formats subtle">
     <strong>Tuetut tiedostot:</strong> TyövuoroVelhon henkilökohtainen tuloste (PDF): <em>Toteutuneet työvuorot</em> (tehdyt, palkan peruste)
-    sekä <em>Suunnitellut työvuorot</em> ja <em>Työvuorolistat</em> (tulevat vuorot, esim. 3 vk jakso). Toteutunut korvaa aina suunnitellun. Useita tulosteita voi
+    sekä <em>Suunnitellut työvuorot</em> ja <em>Työvuorolistat</em> (tulevat vuorot, esim. 3 vk jakso). Toteutunut korvaa aina suunnitellun, ja uusi lista päivittää vanhan: muuttuneet vuorot korvataan ja listalta poistuneet poistetaan. Useita tulosteita voi
     tuoda kerralla. Muita vuorolistoja ei vielä tunnisteta: lisää vuorot silloin käsin.
   </p>
 

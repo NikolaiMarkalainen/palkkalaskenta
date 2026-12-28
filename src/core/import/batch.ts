@@ -16,11 +16,13 @@ export interface ExistingShift extends ShiftExtras {
   code?: string
   absence?: string
   source?: 'manual' | 'velho'
+  /** Vuoron viimeksi vahvistaneen tulosteen tulostuspäivä */
+  printed?: string
   /** Viimeisin tallennus (ISO-aikaleima) */
   updatedAt?: string
 }
 
-export type RowStatus = 'new' | 'same' | 'overlap' | 'superseded'
+export type RowStatus = 'new' | 'same' | 'overlap' | 'superseded' | 'removed'
 
 /**
  * Päiväkohtaiset lisätiedot liitetään saman päivän (ensimmäiseen) vuoroon, muuten edellisenä päivänä
@@ -79,6 +81,8 @@ const sameTimes = (a: { date: string; start: string; end: string }, b: { date: s
  *   Sama vuoro useassa tulosteessa tuodaan kerran.
  * - Tallennettu vuoro samoilla ajoilla → 'same' (ei tuoda); muuttunut → 'overlap' (korvataan). Myös saman päivän
  *   vanha tuotu suunniteltu vuoro, jota tulosteessa ei enää ole, korvataan, vaikka ajat eivät osuisi päällekkäin.
+ * - Tuloste on jaksonsa koko lista: tallennettu suunniteltu vuoro, jota uusimmassa tulosteessa ei ole, on 'removed'
+ *   (vain tuodut vuorot, ei käsin lisättyjä eikä tehtyjä). Vanhempi tuloste ei kumoa uudempaa (`printed`).
  * - Tallennettua tehtyä vuoroa ei korvata suunnitellulla oletuksena: 'superseded', mutta `conflicts` kertoo mitä
  *   korvattaisiin, jos käyttäjä valitsee rivin.
  * - Palkanmaksujakson reunan (15. / kuun viimeinen) ylittävä suunniteltu vuoro jaetaan keskiyöllä kahteen osaan,
@@ -115,7 +119,9 @@ export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]):
     // Jatko-osa vain, jos edellisen illan vuoro ei tehtynä loppunut ennen keskiyötä
     const endedEarly = tail && [...kept.filter((k) => k.source === 'toteutunut'), ...existing.filter(storedDone)]
       .some((k) => nextDay(k.date) === s.date && k.end > '12:00' && k.end > k.start)
-    if (prior.length || endedEarly) {
+    // Uudempi tuloste kattaa päivän, mutta vuoroa ei siinä enää ole
+    const dropped = !done && files.some((f) => (f.parsed.printed ?? '') > printed(file) && covers(f.parsed, s))
+    if (prior.length || endedEarly || (dropped && !existing.some((e) => sameTimes(e, s) && storedDone(e)))) {
       lose()
       continue
     }
@@ -124,23 +130,36 @@ export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]):
       lose(conflicts)
       continue
     }
+    // Tallennettu on uudemmasta tulosteesta kuin tämä: vanhempi ei korvaa oletuksena
+    if (!done && conflicts.some((e) => e.printed && e.printed > printed(file) && !sameTimes(e, s))) {
+      lose(conflicts)
+      continue
+    }
     // Tallennettu suunniteltu samoilla ajoilla korvataan tehdyllä (merkintä "suunniteltu" poistuu)
     const same = conflicts.some((e) => sameTimes(e, s) && (!done || storedDone(e)))
     kept.push({ ...s, file, status: same ? 'same' : conflicts.length ? 'overlap' : 'new', conflicts: same ? [] : conflicts, include: !same })
   }
 
-  // Vuoron aika siirtynyt niin, etteivät vanha ja uusi osu päällekkäin: vanha pois saman päivän uuden tieltä
+  // Uusin tuloste on jakson koko lista: tallennettu suunniteltu vuoro, jota siinä ei enää ole, poistuu.
+  // Saman päivän uusi vuoro korvaa sen, muuten poisto näkyy omana rivinään.
+  const removed: PlannedRow[] = []
   for (const e of existing) {
-    if (e.source !== 'velho' || storedDone(e)) continue
-    if (kept.some((k) => overlaps(interval(k), interval(e)))) continue
-    const k = kept.find((x) => {
-      const { period } = files[x.file].parsed
-      // Jakson ensimmäisen aamun jatko-osa kuuluu edelliseen jaksoon eikä näy työvuorolistassa
-      return x.include && x.date === e.date && e.date <= period.end && (e.date > period.start || (e.date === period.start && e.start !== '00:00'))
-    })
-    if (!k) continue
-    k.conflicts.push(e)
-    k.status = 'overlap'
+    if (e.source !== 'velho' || storedDone(e) || kept.some((k) => overlaps(interval(k), interval(e)))) continue
+    const file = files.map((_, i) => i).filter((i) => covers(files[i].parsed, e)).sort((x, y) => printed(y).localeCompare(printed(x)))[0]
+    if (file === undefined || (e.printed && printed(file) < e.printed)) continue
+    // Ilman tallennettua tulostuspäivää (vanha tai käsin muokattu vuoro) vanhempi tuloste ei poista oletuksena
+    const include = printed(file) >= (e.printed ?? savedDate(e))
+    const k = include && kept.find((x) => x.include && x.date === e.date)
+    if (k) {
+      k.conflicts.push(e)
+      k.status = 'overlap'
+      continue
+    }
+    // Palkanmaksujakson reunassa jaetun vuoron jatko-osa lähtee mukana, vaikka se jää tulosteen jakson ulkopuolelle
+    const tail = e.end === '00:00' && e.date === files[file].parsed.period.end
+      ? existing.filter((x) => x.date === nextDay(e.date) && x.start === '00:00' && x.code === e.code && x.source === 'velho' && !storedDone(x) && !kept.some((k) => overlaps(interval(k), interval(x))))
+      : []
+    removed.push({ date: e.date, start: e.start, end: e.end, code: e.code ?? '', source: 'suunniteltu', file, status: 'removed', conflicts: [e, ...tail], include })
   }
 
   // Korvattavan vuoron osa, joka jää tulosteen jakson ulkopuolelle, säilytetään
@@ -159,7 +178,7 @@ export function planShiftImport(files: ParsedFile[], existing: ExistingShift[]):
       }
     }
   }
-  return [...kept, ...superseded].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start) || a.file - b.file)
+  return [...kept, ...superseded, ...removed].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start) || a.file - b.file)
 }
 
 /** Tulosteen vuoro on tehty (tai vahvistettu poissaolo), ei esitäytetty suunnitelma */
@@ -169,10 +188,38 @@ const isDone = (s: ImportedShift, p: VelhoImport) => p.kind === 'toteutunut' && 
 function storedDone(e: ExistingShift): boolean {
   if (e.absence) return true
   if (e.scheduled) return false
-  if (!e.updatedAt) return true
+  return !e.updatedAt || e.date < savedDate(e)
+}
+
+/** Tallennuspäivä paikallista aikaa */
+function savedDate(e: ExistingShift): string {
+  if (!e.updatedAt) return ''
   const t = new Date(e.updatedAt)
-  const saved = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
-  return e.date < saved
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * Tuloste kertoo tämän vuoron päivän kokonaan. Jakson ensimmäisen aamun jatko-osa kuuluu edelliseen jaksoon
+ * eikä näy työvuorolistassa. Jos tuntisummat eivät täsmää, jokin vuoro on voinut jäädä lukematta: ei poisteta mitään.
+ */
+const covers = (p: VelhoImport, s: { date: string; start: string }) =>
+  s.date >= p.period.start && s.date <= p.period.end && !(s.date === p.period.start && s.start === '00:00') &&
+  p.shifts.length > 0 && verifyTotals(p).every((c) => c.ok)
+
+/** Tallennettavat muutokset valituista riveistä (tuonti ja tulosteiden uudelleenluku) */
+export function importChanges(rows: PlannedRow[], files: ParsedFile[], existing: ExistingShift[]) {
+  const chosen = rows.filter((r) => r.include)
+  return {
+    add: chosen.filter((r) => r.status !== 'removed').map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source, file }) =>
+      ({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source, printed: files[file].parsed.printed })),
+    remove: [...new Set(chosen.flatMap((r) => r.conflicts.map((c) => c.id)))],
+    // Muuttumaton vuoro: muistetaan uusin tuloste, jossa se oli
+    confirm: rows.filter((r) => r.status === 'same').flatMap((r) => {
+      const printed = files[r.file].parsed.printed
+      const e = existing.find((x) => sameTimes(x, r))
+      return printed && e && e.source === 'velho' && printed > (e.printed ?? '') ? [{ id: e.id, printed }] : []
+    }),
+  }
 }
 
 /** Palkanmaksujakson viimeinen päivä (15. tai kuun viimeinen), johon Toteutuneet-tuloste loppuu */

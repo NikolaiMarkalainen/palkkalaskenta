@@ -2,7 +2,7 @@
   import { absenceLabel } from '../lib/absence'
   import { periodOf } from '../core/periods'
   import { pdfTextItems } from '../core/import/pdfText'
-  import { planShiftImport, printoutKey, verifyTotals, type ParsedFile, type PlannedRow, type RowStatus, type TotalCheck } from '../core/import/batch'
+  import { importChanges, planShiftImport, printoutKey, verifyTotals, type ParsedFile, type ExistingShift, type PlannedRow, type RowStatus, type TotalCheck } from '../core/import/batch'
   import { parseVelho, type TotalKey } from '../core/import/tyovuorovelho'
   import { date, day, hm } from '../lib/format'
   import { app } from '../lib/state.svelte'
@@ -20,6 +20,7 @@
   let loaded = $state<Loaded[]>([])
   let failed = $state<{ name: string; error: string }[]>([])
   let rows = $state<PlannedRow[]>([])
+  let existing: ExistingShift[] = []
   let done = $state(false)
   let saving = $state(false)
   let error = $state('')
@@ -46,7 +47,8 @@
     if (ok.length) {
       const from = addDays(ok[0].parsed.period.start, -1)
       const to = addDays(ok.map((f) => f.parsed.period.end).sort().at(-1)!, 1)
-      rows = planShiftImport(ok, await getShiftsBetween(from, to))
+      existing = await getShiftsBetween(from, to)
+      rows = planShiftImport(ok, existing)
     }
     loaded = ok
     failed = bad
@@ -65,6 +67,11 @@
   }
   const allOk = (c: TotalCheck[]) => c.length > 0 && c.every((x) => x.ok)
   const chosen = $derived(rows.filter((r) => r.include))
+  const removals = $derived(chosen.filter((r) => r.status === 'removed').length)
+  const saveLabel = $derived(
+    [chosen.length > removals ? `Tallenna ${chosen.length - removals} vuoroa` : '', removals ? `Poista ${removals} vuoroa` : '']
+      .filter(Boolean).join(' · '),
+  )
   const multi = $derived(loaded.length > 1)
 
   async function save() {
@@ -72,9 +79,8 @@
     saving = true
     try {
       await importShifts({
-        add: chosen.map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source }) => ({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source })),
-        remove: [...new Set(chosen.flatMap((r) => r.conflicts.map((c) => c.id)))],
-        files: loaded.map((f) => ({ file: f.file, periodId: periodOf(f.parsed.period.start, app.profile.payRhythm).id, contentKey: printoutKey(f.parsed) })),
+        ...importChanges(rows, loaded, existing),
+        files: loaded.map((f) => ({ file: f.file, periodId: periodOf(f.parsed.period.start, app.profile.payRhythm).id, contentKey: printoutKey(f.parsed), printed: f.parsed.printed })),
       })
       requestPersistence()
       ondone(chosen[0]?.date ?? loaded[0].parsed.shifts[0]?.date)
@@ -84,7 +90,10 @@
     }
   }
 
-  const statusText: Record<RowStatus, string> = { new: 'Uusi', same: 'Jo tallennettu', overlap: 'Korvaa', superseded: 'Uudempi tuloste' }
+  /** Tallessa oleva vuoro on uudemmasta tulosteesta (ei tehty) */
+  const newerStored = (r: PlannedRow) => r.conflicts.some((c) => !!c.scheduled && !c.absence)
+
+  const statusText: Record<RowStatus, string> = { new: 'Uusi', same: 'Jo tallennettu', overlap: 'Korvaa', superseded: 'Uudempi tuloste', removed: 'Poistuu' }
 </script>
 
 <dialog bind:this={dialog} onclose={onclose} aria-labelledby="import-title">
@@ -132,7 +141,7 @@
 
       {#if rows.length}
         <ul>
-          {#each rows as r, i (r.date + r.start + r.file)}
+          {#each rows as r, i (r.date + r.start + r.file + r.status)}
             <li class={r.status}>
               <label>
                 <input type="checkbox" bind:checked={rows[i].include} disabled={r.status === 'same' || (r.status === 'superseded' && !r.conflicts.length)} />
@@ -141,13 +150,15 @@
                   <span class="num">{r.start}–{r.end}</span>
                 </span>
                 <span class="code subtle">{r.start === '00:00' && r.source === 'suunniteltu' ? 'jatkoa edelliselle päivälle · ' : ''}{r.code}{#if r.absence} · {absenceLabel(r.absence).toLowerCase()}{/if}{#if r.callIn} · hälytys {hm(r.callIn)} h{/if}</span>
-                <span class="st">{r.status === 'superseded' && r.conflicts.length ? 'Toteutunut tallessa' : statusText[r.status]}</span>
+                <span class="st">{r.status === 'superseded' && r.conflicts.length ? (newerStored(r) ? 'Uudempi tallessa' : 'Toteutunut tallessa') : statusText[r.status]}</span>
               </label>
               {#if r.status === 'overlap'}
                 <span class="subtle conflict">Korvaa: {r.conflicts.map((c) => `${day(c.date)} ${c.start}–${c.end}`).join(', ')}</span>
+              {:else if r.status === 'removed'}
+                <span class="subtle conflict">Ei ole enää {r.include ? '' : 'tässä '}työvuorolistassa: {r.include ? 'poistetaan kalenterista. Poista valinta, jos haluat säilyttää vuoron.' : 'säilyy, ellet valitse riviä.'}</span>
               {:else if r.status === 'superseded'}
                 <span class="subtle conflict">
-                  {r.conflicts.length ? `Tehty vuoro on tallessa eri ajalla (${r.conflicts.map((c) => `${day(c.date)} ${c.start}–${c.end}`).join(', ')}). Valitse rivi, jos haluat korvata sen.` : `Toisessa tulosteessa on uudempi tai toteutunut aika, ei tuoda (${loaded[r.file].name})`}
+                  {r.conflicts.length ? `${newerStored(r) ? 'Uudemman tulosteen' : 'Tehty'} vuoro on tallessa eri ajalla (${r.conflicts.map((c) => `${day(c.date)} ${c.start}–${c.end}`).join(', ')}). Valitse rivi, jos haluat korvata sen.` : `Toisessa tulosteessa on uudempi tai toteutunut aika, ei tuoda (${loaded[r.file].name})`}
                 </span>
               {/if}
             </li>
@@ -160,7 +171,7 @@
       {#if loaded.length}
         <p class="subtle">{multi ? 'Tulosteet tallennetaan' : 'Tuloste tallennetaan'} myös jaksojen tiedostoiksi tälle laitteelle.</p>
         <button class="btn primary" onclick={save} disabled={saving}>
-          {saving ? 'Tallennetaan…' : chosen.length ? `Tallenna ${chosen.length} vuoroa` : multi ? 'Tallenna vain tulosteet' : 'Tallenna vain tuloste'}
+          {saving ? 'Tallennetaan…' : saveLabel ? saveLabel : multi ? 'Tallenna vain tulosteet' : 'Tallenna vain tuloste'}
         </button>
       {/if}
     {/if}
@@ -201,6 +212,8 @@
   .code { font-size: 0.78rem; }
   .st { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); }
   .same .st, .superseded .st { background: var(--surface-2); color: var(--ink-3); }
+  .removed .when { text-decoration: line-through; }
+  .removed .st { background: var(--err-soft); color: var(--err); }
   .overlap .st { background: var(--warn-soft); color: var(--warn); }
   .conflict { display: block; margin: 4px 0 0 34px; font-size: 0.78rem; }
   .msg.err { background: var(--err-soft); color: var(--err); padding: 10px 12px; border-radius: 8px; overflow-wrap: anywhere; }

@@ -177,6 +177,20 @@ describe('kaikkien vuorojen poisto', () => {
 })
 
 describe('vuorotulosteen kaksoiskappaleet', () => {
+  it('uusi lista: poisto, vahvistus ja uudelleen tulostettu sama lista', async () => {
+    const pdf2 = (x: string) => new File([x], 'lista.pdf', { type: 'application/pdf' })
+    await importShifts({
+      add: [{ date: '2031-03-05', start: '08:00', end: '16:00', source: 'suunniteltu', printed: '2031-03-01' }, { date: '2031-03-06', start: '08:00', end: '16:00', source: 'suunniteltu', printed: '2031-03-01' }],
+      remove: [], files: [{ file: pdf2('%PDF 1'), periodId: '2031-03-a', contentKey: 'L', printed: '2031-03-01' }],
+    })
+    const [x, y] = (await getShiftsBetween('2031-03-05', '2031-03-06')).sort((p, q) => p.date.localeCompare(q.date))
+    await importShifts({ add: [], remove: [y.id], confirm: [{ id: x.id, printed: '2031-03-04' }], files: [{ file: pdf2('%PDF 22'), periodId: '2031-03-a', contentKey: 'L', printed: '2031-03-04' }] })
+    expect(await getShiftsBetween('2031-03-05', '2031-03-06')).toMatchObject([{ id: x.id, printed: '2031-03-04', scheduled: true }])
+    const stored = await db.files.where('periodId').equals('2031-03-a').toArray()
+    expect(stored).toMatchObject([{ printed: '2031-03-04', size: 7 }])
+    await updateShift(x.id, { date: '2031-03-05', start: '09:00', end: '16:00' })
+    expect((await getShiftsBetween('2031-03-05', '2031-03-05'))[0].printed).toBeUndefined()
+  })
   it('sama sisältö eri nimellä ja eri tavuilla tallennetaan jaksoon kerran; toiseen jaksoon erikseen', async () => {
     const f = (name: string, text: string) => new File([text], name, { type: 'application/pdf' })
     await importShifts({ add: [], remove: [], files: [{ file: f('tuloste.pdf', '%PDF a'), periodId: '2027-03-a', contentKey: 'K1' }] })

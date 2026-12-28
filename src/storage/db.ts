@@ -21,6 +21,8 @@ export interface StoredShift extends ShiftExtras {
   absence?: string
   /** Tuotu "Suunnitellut työvuorot" -tulosteesta: työvuorolistan vuoro, korvautuu toteutuneella */
   scheduled?: boolean
+  /** Uusimman tulosteen tulostuspäivä, jossa vuoro oli näillä ajoilla (vanhempi tuloste ei korvaa) */
+  printed?: string
   /** Mistä vuoro tuli: käsin syötetty vai tuotu tulosteesta */
   source?: 'manual' | 'velho'
   createdAt: string
@@ -32,6 +34,8 @@ export type FileKind = 'payslip' | 'shiftlist' | 'other'
 export interface StoredFile {
   id: string
   kind: FileKind
+  /** Vuorotulosteen tulostuspäivä */
+  printed?: string
   name: string
   type: string
   size: number

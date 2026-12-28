@@ -49,7 +49,8 @@ export async function addShift(input: ShiftInput): Promise<string> {
 }
 
 export async function updateShift(id: string, input: ShiftInput): Promise<void> {
-  await db.shifts.update(id, { ...clean(input), updatedAt: now() })
+  // Käsin muokattu ei ole enää tulosteen mukainen: tulostuspäivä pois
+  await db.shifts.update(id, { ...clean(input), printed: undefined, updatedAt: now() })
 }
 
 export async function deleteShift(id: string): Promise<void> {
@@ -81,35 +82,47 @@ export async function getShiftsBetween(from: string, to: string): Promise<Stored
 }
 
 export interface ShiftImport {
-  add: (ShiftInput & ShiftExtras & { code?: string; absence?: string; source?: 'toteutunut' | 'suunniteltu' })[]
+  add: (ShiftInput & ShiftExtras & { code?: string; absence?: string; source?: 'toteutunut' | 'suunniteltu'; printed?: string })[]
   /** Korvattavien (päällekkäisten) vuorojen id:t */
   remove: string[]
+  /** Muuttumattomat vuorot, jotka uudempi tuloste vahvisti */
+  confirm?: { id: string; printed: string }[]
   /** Tallennetaan tuodut PDF:t jakson tiedostoiksi */
-  files?: { file: File; periodId: string; contentKey?: string }[]
+  files?: { file: File; periodId: string; contentKey?: string; printed?: string }[]
 }
 
 /** Tallentaa tuonnin yhtenä transaktiona: joko kaikki tai ei mitään. */
-export async function importShifts({ add, remove, files = [] }: ShiftImport): Promise<void> {
+export async function importShifts({ add, remove, confirm = [], files = [] }: ShiftImport): Promise<void> {
   const t = now()
   // Sama tuloste (sama sisältö) tallennetaan kerran, vaikka nimi olisi eri, esim. "tuloste (1).pdf".
   // Tiedostot luetaan ennen transaktiota: muu kuin Dexie-await transaktion sisällä päättäisi sen.
   const periodIds = [...new Set(files.map((f) => f.periodId))]
   const stored = await db.files.where('periodId').anyOf(periodIds).filter((f) => f.kind === 'shiftlist').toArray()
   const seen = new Set<string>()
+  const byKey = new Map<string, StoredFile>()
   for (const f of stored) {
     seen.add(`${f.periodId}|${await fingerprint(f.blob)}`)
     const key = f.contentKey ?? (await printoutKeyOf(f.blob))
-    if (key) seen.add(`${f.periodId}|${key}`)
+    if (key) {
+      seen.add(`${f.periodId}|${key}`)
+      byKey.set(`${f.periodId}|${key}`, f)
+    }
   }
   const newFiles: typeof files = []
+  // Sama sisältö tulostettuna uudelleen: talteen uudempi PDF, jotta tulosteiden järjestys säilyy
+  const reprints: { id: string; blob: Blob; size: number; printed: string }[] = []
   for (const f of files) {
     const keys = [await fingerprint(f.file), ...(f.contentKey ? [f.contentKey] : [])].map((k) => `${f.periodId}|${k}`)
+    const old = byKey.get(`${f.periodId}|${f.contentKey}`)
+    if (old && f.printed && f.printed > (old.printed ?? '')) reprints.push({ id: old.id, blob: f.file, size: f.file.size, printed: f.printed })
     if (keys.some((k) => seen.has(k))) continue
     keys.forEach((k) => seen.add(k))
     newFiles.push(f)
   }
   await db.transaction('rw', db.shifts, db.files, async () => {
     await db.shifts.bulkDelete(remove)
+    for (const c of confirm) await db.shifts.update(c.id, { printed: c.printed })
+    for (const { id, ...changes } of reprints) await db.files.update(id, changes)
     await db.shifts.bulkAdd(
       add.map((s) => ({
         ...clean(s),
@@ -120,13 +133,14 @@ export async function importShifts({ add, remove, files = [] }: ShiftImport): Pr
         ...(s.otSupplements?.length ? { otSupplements: $plain(s.otSupplements) } : {}),
         ...(s.planned ? { planned: $plain(s.planned) } : {}),
         ...(s.source === 'suunniteltu' ? { scheduled: true } : {}),
+        ...(s.printed ? { printed: s.printed } : {}),
         source: 'velho' as const, id: newId(), createdAt: t, updatedAt: t,
       })),
     )
     // Tuloste jakson tiedostoksi (myös kun kaikki vuorot olivat jo tallessa)
     for (const f of newFiles) {
       const id = await addFile(f.file, 'shiftlist', f.periodId)
-      if (f.contentKey) await db.files.update(id, { contentKey: f.contentKey })
+      if (f.contentKey) await db.files.update(id, { contentKey: f.contentKey, ...(f.printed ? { printed: f.printed } : {}) })
     }
   })
 }
@@ -140,6 +154,8 @@ export interface RereadResult {
   duplicates: number
   added: number
   replaced: number
+  /** Poistetut suunnitellut vuorot, joita uusimmassa tulosteessa ei enää ole */
+  removed: number
   updated: number
 }
 
@@ -149,10 +165,10 @@ export interface RereadResult {
  * koodi, poissaolo ja hälytystunnit. Saman sisällön kaksoiskappaleet poistetaan tiedostolistasta.
  */
 export async function rereadShiftFiles(): Promise<RereadResult> {
-  const result: RereadResult = { files: 0, failed: 0, duplicates: 0, added: 0, replaced: 0, updated: 0 }
+  const result: RereadResult = { files: 0, failed: 0, duplicates: 0, added: 0, replaced: 0, removed: 0, updated: 0 }
   const stored = (await db.files.where('kind').equals('shiftlist').toArray()).sort((a, b) => a.addedAt.localeCompare(b.addedAt))
   if (!stored.length) return result
-  const [{ pdfTextItems }, { parseVelho }, { planShiftImport, printoutKey }] = await Promise.all([
+  const [{ pdfTextItems }, { parseVelho }, { importChanges, planShiftImport, printoutKey }] = await Promise.all([
     import('../core/import/pdfText'), import('../core/import/tyovuorovelho'), import('../core/import/batch'),
   ])
   const files: { id: string; name: string; parsed: ReturnType<typeof parseVelho>; key: string }[] = []
@@ -161,7 +177,11 @@ export async function rereadShiftFiles(): Promise<RereadResult> {
     try {
       const parsed = parseVelho(await pdfTextItems(await f.blob.arrayBuffer()))
       const key = printoutKey(parsed)
-      if (files.some((x) => x.key === key)) dupIds.push(f.id)
+      const twin = files.findIndex((x) => x.key === key)
+      if (twin >= 0 && (parsed.printed ?? '') > (files[twin].parsed.printed ?? '')) {
+        dupIds.push(files[twin].id)
+        files[twin] = { id: f.id, name: f.name, parsed, key }
+      } else if (twin >= 0) dupIds.push(f.id)
       else files.push({ id: f.id, name: f.name, parsed, key })
     } catch {
       result.failed++
@@ -180,6 +200,7 @@ export async function rereadShiftFiles(): Promise<RereadResult> {
   const chosen = rows.filter((r) => r.include)
   result.added = chosen.filter((r) => r.status === 'new').length
   result.replaced = chosen.filter((r) => r.status === 'overlap').length
+  result.removed = chosen.filter((r) => r.status === 'removed').length
 
   // Samat ajat: päivitetään tiedot, jos jäsennin lukee ne nyt toisin
   const updates: { id: string; changes: Partial<StoredShift> }[] = []
@@ -192,13 +213,10 @@ export async function rereadShiftFiles(): Promise<RereadResult> {
   }
   result.updated = updates.length
 
-  await importShifts({
-    add: chosen.map(({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source }) => ({ date, start, end, code, absence, callIn, extension, otSupplements, planned, source })),
-    remove: [...new Set(chosen.flatMap((r) => r.conflicts.map((c) => c.id)))],
-  })
+  await importShifts(importChanges(rows, files, existing))
   await db.transaction('rw', db.shifts, db.files, async () => {
     for (const u of updates) await db.shifts.update(u.id, u.changes)
-    for (const f of files) await db.files.update(f.id, { contentKey: f.key })
+    for (const f of files) await db.files.update(f.id, { contentKey: f.key, ...(f.parsed.printed ? { printed: f.parsed.printed } : {}) })
     await db.files.bulkDelete(dupIds)
   })
   return result

@@ -102,10 +102,11 @@
       const parts = [`Luettu ${r.files} vuorotulostetta`]
       if (r.added) parts.push(`lisätty ${r.added} vuoroa`)
       if (r.replaced) parts.push(`korvattu ${r.replaced}`)
+      if (r.removed) parts.push(`poistettu ${r.removed} vuoroa, joita uusimmassa listassa ei ole`)
       if (r.updated) parts.push(`päivitetty ${r.updated}`)
       if (r.duplicates) parts.push(`poistettu ${r.duplicates} kaksoiskappaletta`)
       if (r.failed) parts.push(`${r.failed} tiedostoa ei voitu lukea`)
-      message = parts.join(', ') + (r.added || r.replaced || r.updated ? '.' : '. Vuorot olivat jo ajan tasalla.')
+      message = parts.join(', ') + (r.added || r.replaced || r.removed || r.updated ? '.' : '. Vuorot olivat jo ajan tasalla.')
     } catch (e) {
       message = e instanceof Error ? e.message : 'Uudelleenluku epäonnistui.'
     }
